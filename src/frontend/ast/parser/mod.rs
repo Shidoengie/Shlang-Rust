@@ -269,6 +269,7 @@ impl<'i> Parser<'i> {
 		let token = self.peek_some()?;
 
 		if token.is(&TokenType::RBrace) {
+			self.in_toplevel = prev;
 			return Ok(body.to_spanned(start_span + 1));
 		}
 
@@ -281,7 +282,9 @@ impl<'i> Parser<'i> {
 		}
 		let end_span = self.peek()?.span;
 		body = Self::filter_block(body);
+
 		self.in_toplevel = prev;
+
 		Ok(body.to_spanned(start_span + end_span))
 	}
 }
@@ -298,11 +301,9 @@ impl Parser<'_> {
 	}
 	fn let_decl(&mut self, name: SymbolId, name_symbol: &Token) -> Result {
 		self.next()?; // Consume '='
-		let mut val = self.parse_only_expr(false)?;
+		let val = self.parse_only_expr(false)?;
 		let span = name_symbol.span + val.span;
-		if let Node::ClassLit(ref mut class_lit) = val.item {
-			class_lit.name = Some(name.to_spanned(name_symbol.span))
-		}
+
 		Ok(Decl::new(name, val.box_item())
 			.as_readonly()
 			.with_modifier_span(name_symbol.span)
@@ -331,10 +332,8 @@ impl Parser<'_> {
 
 	fn var_decl(&mut self, name: SymbolId, name_symbol: &Token) -> Result {
 		self.next()?; // Consume '='
-		let mut val = self.parse_only_expr(false)?;
-		if let Node::ClassLit(ref mut class_lit) = val.item {
-			class_lit.name = Some(name.to_spanned(name_symbol.span))
-		}
+		let val = self.parse_only_expr(false)?;
+
 		let span = name_symbol.span + val.span;
 		Ok(Decl::new(name, val.box_item())
 			.with_modifier_span(name_symbol.span)
@@ -478,6 +477,7 @@ impl Parser<'_> {
 		.with_modifier_span(func_keyword);
 
 		decl.hoisted = self.in_toplevel;
+		dbg!(decl.hoisted);
 		Ok(decl.to_nodespan(func_span))
 	}
 	/// This creates the function object which is passed as a value

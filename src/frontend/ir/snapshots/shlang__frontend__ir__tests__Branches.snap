@@ -5,6 +5,7 @@ expression: source
 info: ir_expr
 ---
 Ir {
+    file_id: FileId(0),
     span_map: SpanMap {
         0..1 = Span[3,7],
         2..3 = Span[9,10],
@@ -19,6 +20,14 @@ Ir {
         0..13 = Span[3,9],
     },
     global_count: 4,
+    local_count: 0,
+    symbol_pool: SymbolArray {
+        0: "input",
+        1: "println",
+        2: "str_len",
+        3: "parse_str",
+    },
+    globals: [],
 } = [
     Push(Bool(true)),
     Branch("else@0"),

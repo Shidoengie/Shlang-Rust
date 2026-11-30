@@ -1,4 +1,7 @@
-use std::{fmt, ops::Index};
+use std::{
+	fmt::{self, Display},
+	ops::Index,
+};
 
 use nonmax::NonMaxU32;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
@@ -16,7 +19,11 @@ impl Serialize for SymbolId {
 		serializer.serialize_u32(self.0.get())
 	}
 }
-
+impl Display for SymbolId {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "sym#{}", self.0)
+	}
+}
 impl<'de> Deserialize<'de> for SymbolId {
 	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
 	where
@@ -80,9 +87,7 @@ impl<'a> SymbolSet<'a> {
 		for var in vars.iter() {
 			inner.push(var.as_ref());
 		}
-		Self {
-			inner,
-		}
+		Self { inner }
 	}
 	pub fn push(&mut self, data: &'a str) -> SymbolId {
 		let id = self.inner.push(data);

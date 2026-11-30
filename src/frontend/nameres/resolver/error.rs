@@ -33,13 +33,10 @@ impl ErrorBox<NameErr> {
 					.get_inner();
 			};
 
-			let builder = builder.get_inner().with_label(
-				Label::new(self.span.into())
-					.with_message("Tried to assign a value here;")
-					.with_color(ariadne::Color::Red),
-			);
+			let builder = builder.with_err_label("Tried to assign a value here;");
 
 			return builder
+				.get_inner()
 				.with_label(
 					Label::new(span.into())
 						.with_message("Despite this being a class.")

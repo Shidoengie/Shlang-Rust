@@ -75,6 +75,7 @@ pub struct Class {
 	pub name: Option<SymbolId>,
 	#[serde(with = "crate::symbols::field_key_map")]
 	pub fields: HashMap<FieldKey, Field>,
+	pub ctor_adress: usize,
 }
 impl fmt::Debug for Class {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -184,21 +184,35 @@ impl NameRes<'_> {
 
 ///declaration and collection resolution
 impl NameRes<'_> {
-	fn resolve_var_decl(&mut self, decl: ast::Decl, span: Span) -> Result<Decl> {
-		let expr = self.resolve_node(decl.expr.deref_item())?.box_item();
+	fn resolve_var_decl(&mut self, decl: ast::Decl, span: Span) -> Result {
+		macro_rules! complex_lit {
+			($($p:tt)*) => {
+				RNode::ComplexLiteral(ComplexLiteral::$($p)*)
+			};
+		}
 
+		let mut expr = self.resolve_node(decl.expr.deref_item())?.box_item();
 		let mut info = VarBuilder::new(decl.name)
 			.with_readonly(decl.readonly)
 			.with_span(span);
-
 		info.modifier_span = decl.modifier_span;
-		let id = self.scopes.define(info);
+
+		let id = match *expr.item {
+			complex_lit!(ClassLit(ref mut class)) if class.name.is_none() => {
+				self.scopes.define_with_id(info.finish(class.id));
+				class.name = Some(decl.name.to_spanned(span));
+				return Ok(expr.deref_item());
+			}
+			_ => self.scopes.define(info),
+		};
 		Ok(Decl {
 			expr,
 			id,
 			is_global: false,
-		})
+		}
+		.to_rnodespan(span))
 	}
+
 	fn resolve_list(&mut self, list: Vec<Spanned<AstNode>>) -> Result<Vec<RNodeSpan>> {
 		let mut new = vec![];
 		for node in list {
@@ -396,13 +410,13 @@ impl NameRes<'_> {
 		for (name, node) in obj {
 			fields.insert(name, self.resolve_node(node)?.box_item());
 		}
-		Ok(RNode::Literal(Literal::RecordLit(fields)))
+		Ok(RNode::ComplexLiteral(ComplexLiteral::RecordLit(fields)))
 	}
 	fn resolve_node(&mut self, node: ast::NodeSpan) -> Result<RNodeSpan> {
 		use ResolvedNode as RNode;
 		let span = node.span;
 		match node.item {
-			AstNode::Decl(decl) => self.resolve_var_decl(decl, span).ok_to_rnodespan(span),
+			AstNode::Decl(decl) => self.resolve_var_decl(decl, span),
 			AstNode::ClassLit(class) => {
 				let name = class.name.map(|name| name.item);
 				let class_info = self.scopes.enter_local_class(name);
@@ -490,7 +504,7 @@ impl NameRes<'_> {
 			AstNode::RecordLit(obj) => self.resolve_record_lit(obj).ok_to_spanned(span),
 			AstNode::ListLit(list) => {
 				let list = self.resolve_list(list)?;
-				Ok(RNode::Literal(Literal::ListLit(list)).to_spanned(span))
+				Ok(RNode::ComplexLiteral(ComplexLiteral::ListLit(list)).to_spanned(span))
 			}
 			AstNode::UnaryNode(un) => {
 				let target = self.resolve_node(un.target.deref_item())?.box_item();

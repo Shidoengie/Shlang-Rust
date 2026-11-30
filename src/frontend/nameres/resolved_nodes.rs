@@ -63,6 +63,7 @@ pub enum ResolvedNode {
 	FieldAccess(NodeRefSpan, Spanned<AccessType>),
 
 	Literal(Literal),
+	ComplexLiteral(ComplexLiteral),
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Literal {
@@ -71,25 +72,15 @@ pub enum Literal {
 	String(String),
 	Float(f64),
 	Int(i64),
+	FunctionLit(FunctionLit),
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub enum ComplexLiteral {
 	RecordLit(HashMap<SymbolId, NodeRefSpan>),
 	ClassLit(ClassLit),
-	FunctionLit(FunctionLit),
 	ListLit(Vec<Spanned<ResolvedNode>>),
 }
-impl Literal {
-	pub fn is_literal(&self) -> bool {
-		matches!(
-			self,
-			Self::Null
-				| Self::Bool(_)
-				| Self::String(_)
-				| Self::Float(_)
-				| Self::Int(_)
-				| Self::RecordLit(_)
-				| Self::FunctionLit(_)
-		)
-	}
-}
+
 impl Debug for Literal {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
@@ -100,17 +91,23 @@ impl Debug for Literal {
 					f.write_str("false")
 				}
 			}
-			Self::RecordLit(map) => Debug::fmt(&sorted_debug_map(map), f),
 			Self::Int(num) => write!(f, "Int({num})"),
 			Self::Float(num) => write!(f, "Float({num})"),
 			Self::String(val) => write!(f, r#"String("{val}")"#),
+			Self::FunctionLit(func) => Debug::fmt(func, f),
+			Self::Null => f.write_str("Null"),
+		}
+	}
+}
+impl Debug for ComplexLiteral {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			Self::RecordLit(map) => Debug::fmt(&sorted_debug_map(map), f),
 			Self::ListLit(list) => {
 				f.write_str("List")?;
 				f.debug_list().entries(list).finish()
 			}
 			Self::ClassLit(class) => Debug::fmt(class, f),
-			Self::FunctionLit(func) => Debug::fmt(func, f),
-			Self::Null => f.write_str("Null"),
 		}
 	}
 }
@@ -153,7 +150,27 @@ macro_rules! literals_from {
         )*
     }
 }
-literals_from!(ClassLit FunctionLit);
+macro_rules! complex_literals_from {
+    ($($name:ident)*) => {
+        $(
+            impl ::core::convert::From<$name> for ResolvedNode {
+                fn from(node: $name) -> Self {
+                    Self::ComplexLiteral(ComplexLiteral::$name(node))
+                }
+            }
+            impl IntoRNodespan for $name {
+                fn to_rnodespan(self, span: Span) -> RNodeSpan {
+                    Spanned::new(
+                        ResolvedNode::ComplexLiteral(ComplexLiteral::$name(self)),
+                        span,
+                    )
+                }
+            }
+        )*
+    }
+}
+literals_from!(FunctionLit);
+complex_literals_from!(ClassLit);
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ResolvedAstNode<'a> {
@@ -205,6 +222,7 @@ impl Debug for ResolvedNode {
 				Ok(())
 			}
 			Self::Literal(lit) => Debug::fmt(lit, f),
+			Self::ComplexLiteral(lit) => Debug::fmt(lit, f),
 			Self::Break => f.write_str("Break"),
 			Self::Continue => f.write_str("Continue"),
 			Self::Decl(decl) => Debug::fmt(decl, f),
@@ -402,7 +420,7 @@ mod serde_tests {
 		assert_eq!(decoded.proc.len(), 1);
 		assert!(matches!(
 			&decoded.proc[0].item,
-			ResolvedNode::Literal(Literal::ClassLit(class)) if class.fields.len() == 1
+			ResolvedNode::ComplexLiteral(ComplexLiteral::ClassLit(class)) if class.fields.len() == 1
 		));
 		assert!(decoded.file_id.is_anonymous());
 	}

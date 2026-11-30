@@ -113,6 +113,7 @@ impl VarBuilder {
 	}
 }
 
+#[allow(unused)]
 #[derive(Debug, Clone)]
 pub struct ClassInfo {
 	pub name: Option<SymbolId>,
@@ -154,7 +155,7 @@ impl Frame {
 		self.reserve_locals(&info);
 		self.child_scopes.push(info);
 	}
-	fn leave_scope(&mut self) -> Option<ScopeInfo> {
+	pub fn leave_scope(&mut self) -> Option<ScopeInfo> {
 		let scope = self.child_scopes.pop()?;
 		if let Some(local_count) = self.scope_local_count_stack.pop() {
 			self.local_counter = local_count;
@@ -175,32 +176,36 @@ impl Frame {
 		self.local_counter = self.local_counter.max(local_count);
 		self.max_local_count = self.max_local_count.max(self.local_counter);
 	}
-	fn current_scope_mut(&mut self) -> &mut ScopeInfo {
+	pub fn current_scope_mut(&mut self) -> &mut ScopeInfo {
 		self.child_scopes.last_mut().unwrap_or(&mut self.scope)
 	}
 	fn current_scope(&self) -> &ScopeInfo {
 		self.child_scopes.last().unwrap_or(&self.scope)
 	}
-	fn define(&mut self, info: VarBuilder) -> usize {
+	pub fn define(&mut self, info: VarBuilder) -> usize {
+		let id = self.local_counter;
+		self.local_counter += 1;
+		self.define_with_id(info.finish(id));
+		id
+	}
+	pub fn define_with_id(&mut self, info: VarInfo) -> usize {
 		assert!(
 			!info.global,
 			"Global values should never be defined inside the frame"
 		);
-		let id = self.local_counter;
-		self.local_counter += 1;
+		let id = info.id;
 		self.max_local_count = self.max_local_count.max(self.local_counter);
-		let info = info.finish(id);
 		let scope = self.current_scope_mut();
 		scope.define(info);
 		id
 	}
-	fn define_anon_symbol(&mut self) -> usize {
+	pub fn define_anon_symbol(&mut self) -> usize {
 		let id = self.local_counter;
 		self.local_counter += 1;
 		self.max_local_count = self.max_local_count.max(self.local_counter);
 		id
 	}
-	fn get_var(&self, var_name: SymbolId) -> Option<&VarInfo> {
+	pub fn get_var(&self, var_name: SymbolId) -> Option<&VarInfo> {
 		self.child_scopes
 			.iter()
 			.rev()
@@ -255,6 +260,7 @@ impl Scope {
 		}
 	}
 }
+#[allow(unused)]
 impl Scope {
 	fn inc_globals(&mut self) {
 		self.global_counter += 1;
@@ -365,6 +371,22 @@ impl Scope {
 			id
 		} else {
 			self.current_frame_mut().define(value)
+		}
+	}
+	pub fn define_with_id(&mut self, value: VarInfo) -> usize {
+		if value.global {
+			let id = value.id;
+			// this is to avoid collisions
+			if id > self.global_counter {
+				self.global_counter = id;
+				self.inc_globals();
+			} else if id == self.global_counter {
+				self.inc_globals();
+			}
+			self.globals.insert(value.name, value);
+			id
+		} else {
+			self.current_frame_mut().define_with_id(value)
 		}
 	}
 }

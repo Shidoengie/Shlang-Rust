@@ -1,6 +1,13 @@
-use crate::backend::{
-	Runtime,
-	vm::{self, values::Value},
+use crate::{
+	backend::{
+		Runtime,
+		assembler::Assembler,
+		instructions::ByteCode,
+		vm::{self, values::Value},
+	},
+	collections::{FileId, SpanMap},
+	frontend::ir::instructions::IrLiteral,
+	symbols::{self, SymbolSet},
 };
 
 use test_file_macro::test_file;

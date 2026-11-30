@@ -4,7 +4,7 @@ use std::{
 	fmt::{Debug, Display},
 };
 
-use crate::collections::sorted_debug_map;
+use crate::collections::{Spanned, sorted_debug_map};
 use crate::symbols::{FieldKey, SymbolId};
 use serde::{Deserialize, Serialize};
 
@@ -52,19 +52,20 @@ pub enum IrNode {
 	Index,
 	IndexMut,
 	MakeList(usize),
-
 	GetProperty(SymbolId),
 	SetProperty(SymbolId),
 	NewInstance,
 }
 
 impl Display for IrNode {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			IrNode::Label(label) => write!(f, "{}:", label),
 			IrNode::Push(lit) => write!(f, "push {}", lit),
 			IrNode::SetNull => write!(f, "setnull"),
 			IrNode::SwapWith(value) => write!(f, "swapwith {value}"),
+			IrNode::SetProperty(id) => write!(f, "setproperty {id}"),
+			IrNode::GetProperty(id) => write!(f, "getproperty {id}"),
 			others => {
 				let mut string_repr = format!("{others:?}");
 				string_repr.make_ascii_lowercase();
@@ -75,7 +76,7 @@ impl Display for IrNode {
 		}
 	}
 }
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[repr(u8)]
 pub enum IrLiteral {
 	#[default]
@@ -87,16 +88,29 @@ pub enum IrLiteral {
 	Function(Function),
 	Class(ClassLit),
 }
-impl fmt::Display for IrLiteral {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Debug for IrLiteral {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Null => write!(f, "Null"),
+			Self::Int(arg0) => f.debug_tuple("Int").field(arg0).finish(),
+			Self::Float(arg0) => f.debug_tuple("Float").field(arg0).finish(),
+			Self::Bool(arg0) => f.debug_tuple("Bool").field(arg0).finish(),
+			Self::String(arg0) => f.debug_tuple("String").field(arg0).finish(),
+			Self::Function(arg0) => write!(f, "{arg0:#?}"),
+			Self::Class(arg0) => write!(f, "{arg0:#?}"),
+		}
+	}
+}
+impl Display for IrLiteral {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			Self::Bool(v) => write!(f, "{v}"),
 			Self::Int(v) => write!(f, "{v}i"),
 			Self::Float(v) => write!(f, "{v}f"),
 			Self::String(v) => write!(f, "\"{v}\""),
 			Self::Null => write!(f, "null"),
-			Self::Function(v) => write!(f, "<function@{}>", v.address),
-			Self::Class(v) => write!(f, "<class#{:?}>", v.name),
+			Self::Function(v) => write!(f, "{v}"),
+			Self::Class(v) => write!(f, "{v}"),
 		}
 	}
 }
@@ -107,21 +121,36 @@ pub struct Function {
 	pub local_count: usize,
 	pub param_count: u8,
 }
+impl Display for Function {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "<function@{}>", self.address)
+	}
+}
 impl From<Function> for IrLiteral {
 	fn from(value: Function) -> Self {
 		Self::Function(value)
 	}
 }
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub struct ClassLit {
-	pub name: Option<SymbolId>,
+	pub name: Option<Spanned<SymbolId>>,
 	#[serde(with = "crate::symbols::field_key_map")]
 	pub fields: HashMap<FieldKey, Field>,
 	#[serde(with = "crate::symbols::field_key_map")]
 	pub methods: HashMap<FieldKey, Method>,
+	pub ctor_address: String,
+}
+impl Display for ClassLit {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		if let Some(name) = self.name {
+			write!(f, "<class@{name}>")
+		} else {
+			write!(f, "<class@anon>")
+		}
+	}
 }
 impl Debug for ClassLit {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.debug_struct("ClassLit")
 			.field("name", &self.name)
 			.field("fields", &sorted_debug_map(&self.fields))
@@ -132,7 +161,6 @@ impl Debug for ClassLit {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Field {
-	pub default: Option<IrLiteral>,
 	pub readonly: bool,
 	pub private: bool,
 }

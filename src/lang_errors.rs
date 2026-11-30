@@ -1,7 +1,7 @@
 use std::fmt::{Debug, Display};
 
 use crate::collections::{FileId, spans::*};
-use ariadne::{Label, Report, ReportBuilder, Span as SpanTrait};
+use ariadne::{Color, Label, Report, ReportBuilder, Span as SpanTrait};
 use serde::Serialize;
 
 pub struct LangSpan {
@@ -110,10 +110,17 @@ pub struct MsgBuilder {
 }
 
 impl MsgBuilder {
+	fn build_config() -> ariadne::Config {
+		ariadne::Config::default()
+			.with_style("error", Color::Red.foreground().into())
+			.with_underlines(true)
+	}
 	///Instances [`MsgBuilder`] with an error message
 	pub fn build_err(msg: impl Display, span: Span) -> Self {
 		Self {
-			inner: Report::build(ariadne::ReportKind::Error, span.into()).with_message(msg),
+			inner: Report::build(ariadne::ReportKind::Error, span.into())
+				.with_config(Self::build_config())
+				.with_message(msg),
 			span,
 		}
 	}
@@ -130,7 +137,7 @@ impl MsgBuilder {
 		self.inner = self.inner.with_label(
 			Label::new(self.span.into())
 				.with_message(msg)
-				.with_color(ariadne::Color::Red),
+				.with_style("error"),
 		);
 		self
 	}

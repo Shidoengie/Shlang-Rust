@@ -64,7 +64,7 @@ dependencies = [
 [[package]]
 name = "ariadne"
 version = "0.7.0"
-source = "git+https://codeberg.org/shidopix/shlang-ariadne.git#7df735faa6b9066d50cfe5f040d8e134e8996a30"
+source = "git+https://codeberg.org/shidopix/shlang-ariadne.git#de6a1942e7ed19f8ee3f746cdf0468c23ddd019c"
 dependencies = [
  "strip-ansi-escapes",
  "unicode-width",

@@ -1,14 +1,22 @@
 mod error;
 use serde::{Deserialize, Serialize};
-use std::fmt::{Debug, Display};
-
+use std::{
+	collections::HashMap,
+	fmt::{Debug, Display},
+};
+fn ansii_green(value: impl ToString) -> String {
+	let value = value.to_string();
+	return format!("\x1b[0;92m{value}\x1b[0m");
+}
 pub use error::GenErr;
 
 use super::instructions::{IrNode as Op, *};
 use crate::{
 	collections::{Span, SpanMap, Spanned, spans::IntoSpanned},
 	frontend::{
-		nameres::resolved_nodes::{ResolvedNode as RNode, *},
+		nameres::resolved_nodes::{
+			self as res, RNodeSpan, ResolvedAst, ResolvedAstNode, ResolvedNode as RNode,
+		},
 		opkind::*,
 	},
 	lang_errors::{ErrorBox, ToErrorBox},
@@ -53,22 +61,55 @@ pub struct Ir<'a> {
 impl Debug for Ir<'_> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("Ir")
+			.field("file_id", &self.file_id)
 			.field("span_map", &self.span_map)
 			.field("global_count", &self.global_count)
+			.field("local_count", &self.local_count)
+			.field("symbol_pool", &self.symbol_pool)
+			.field("globals", &self.globals)
 			.finish()?;
 		write!(f, " = ")?;
-		compact_iter_debug(f, self.ops.iter())
+		compact_iter_debug(f, self.ops.iter())?;
+		f.write_str("\n")
 	}
 }
 impl Display for Ir<'_> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		if self.ops.is_empty() {
-			write!(f, "0 | ")?;
-			return Ok(());
-		}
+		let mut out = String::new();
+		let mut max = 0;
+		let line_num_len = format!("{}", self.ops.len()).len();
 		for (index, op) in self.ops.iter().enumerate() {
-			writeln!(f, "{index:<2} | {op}")?;
+			let mut line = format!("{index:>pad$} │ {op}", pad = line_num_len + 1);
+			match op {
+				IrNode::GetProperty(prop) | IrNode::SetProperty(prop) => {
+					let name = &self.symbol_pool[*prop];
+					line += &ansii_green(format!(" //{name}"))
+				}
+				_ => {}
+			}
+			let len = format!("{op}").len();
+			if len > max {
+				max = len + 1;
+			}
+			out += &(line + "\n");
 		}
+		let pipe = "─".repeat(max.max(11));
+		writeln!(f, "────{pipe}")?;
+		writeln!(f, "Ir output:")?;
+		writeln!(f, "────{pipe}")?;
+		writeln!(f, "local_count: {}", self.local_count)?;
+		writeln!(f, "global_count: {}", self.global_count)?;
+		let start_seperator = {
+			let number_len = format!("{index:<pad$}|", pad = line_num_len + 1, index = 0).len();
+			let start = "─".repeat(number_len);
+			format!("{start}┬{pipe}")
+		};
+		writeln!(f, "{start_seperator}")?;
+		if self.ops.is_empty() {
+			write!(f, "0 │ ")?;
+		}
+
+		f.write_str(&out)?;
 		Ok(())
 	}
 }
@@ -106,6 +147,7 @@ impl IRgen {
 			..Default::default()
 		}
 	}
+
 	/// Generates bytecode and a source map for a single expression.
 	pub fn generate_expr(expr: ResolvedAstNode) -> Result<Ir> {
 		let mut codegen = Self {
@@ -121,9 +163,9 @@ impl IRgen {
 		Ok(Ir {
 			file_id: expr.file_id,
 			ops: bytecode,
+			globals: codegen.globals,
 			span_map: codegen.span_map,
 			global_count: expr.global_count,
-			globals: codegen.globals,
 			symbol_pool: expr.symbol_pool,
 			local_count: expr.local_count,
 		})
@@ -154,36 +196,45 @@ impl IRgen {
 			symbol_pool: prog.symbol_pool,
 		})
 	}
+}
 
-	fn gen_top_level(
-		&mut self,
-		prog: Vec<Spanned<ResolvedNode>>,
-		bytecode: &mut Vec<Op>,
-	) -> Result {
+impl IRgen {
+	fn gen_top_level(&mut self, prog: Vec<Spanned<RNode>>, bytecode: &mut Vec<Op>) -> Result {
 		for node in prog {
 			self.node_gen(node, bytecode)?;
 		}
 		Ok(())
 	}
+
 	fn gen_label_name(&mut self, name: &str) -> String {
 		let name = format!("{name}@{}", self.label_counter);
 		self.label_counter += 1;
 		name
+	}
+
+	fn get_label_name(&self, name: &str) -> String {
+		format!("{name}@{}", self.label_counter)
+	}
+	fn gen_label_header(&mut self, name: &str) -> (String, String) {
+		let start = format!("{name}_start@{}", self.label_counter);
+		let end = format!("{name}_end@{}", self.label_counter);
+		self.label_counter += 1;
+		(start, end)
 	}
 	/// Helper to generate a `Push` instruction for a literal value.
 	fn push_val(&mut self, val: IrLiteral, span: Span, bytecode: &mut Vec<Op>) {
 		self.span_map.push(bytecode.len(), bytecode.len() + 1, span);
 		bytecode.push(Op::Push(val));
 	}
-	fn gen_literal(&mut self, literal: Literal, span: Span) -> Result<IrLiteral> {
+
+	fn gen_literal(&mut self, literal: res::Literal, span: Span) -> Result<IrLiteral> {
 		let lit = match literal {
-			Literal::Null => IrLiteral::Null,
-			Literal::Float(num) => IrLiteral::Float(num),
-			Literal::Int(num) => IrLiteral::Int(num),
-			Literal::Bool(cond) => IrLiteral::Bool(cond),
-			Literal::String(txt) => IrLiteral::String(txt),
-			Literal::FunctionLit(func) => self.gen_func_lit(func, span)?.into(),
-			_ => unimplemented!(),
+			res::Literal::Null => IrLiteral::Null,
+			res::Literal::Float(num) => IrLiteral::Float(num),
+			res::Literal::Int(num) => IrLiteral::Int(num),
+			res::Literal::Bool(cond) => IrLiteral::Bool(cond),
+			res::Literal::String(txt) => IrLiteral::String(txt),
+			res::Literal::FunctionLit(func) => self.gen_func_lit(func, span)?.into(),
 		};
 		Ok(lit)
 	}
@@ -194,6 +245,9 @@ impl IRgen {
 			start = end + 1;
 		}
 	}
+}
+
+impl IRgen {
 	/// Generates `left`, `right`, then the `op` to act on them.
 	fn gen_binary(
 		&mut self,
@@ -230,11 +284,13 @@ impl IRgen {
 		self.span_map.push(start, bytecode.len(), span);
 		Ok(())
 	}
+}
 
+impl IRgen {
 	/// Generates the expression's value, then stores it in a local.
-	fn gen_vardecl(&mut self, decl: Decl, span: Span, bytecode: &mut Vec<Op>) -> Result {
+	fn gen_vardecl(&mut self, decl: res::Decl, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		let start = bytecode.len();
-		let Decl {
+		let res::Decl {
 			id,
 			is_global,
 			expr,
@@ -243,7 +299,10 @@ impl IRgen {
 		let expr = *expr.item;
 		if is_global {
 			match expr {
-				RNode::Literal(literal) if literal.is_literal() => {
+				RNode::ComplexLiteral(_) => {
+					self.globals.push(IrLiteral::Null);
+				}
+				RNode::Literal(literal) => {
 					let lit = self.gen_literal(literal, expr_span)?;
 					self.globals.push(lit);
 					return Ok(());
@@ -314,9 +373,11 @@ impl IRgen {
 		self.span_map.push(start, stop, span);
 		Ok(())
 	}
+}
 
+impl IRgen {
 	/// Generates code for a sequence of statements and returns the number of new locals.
-	fn gen_block(&mut self, block: Block, bytecode: &mut Vec<Op>) -> Result {
+	fn gen_block(&mut self, block: res::Block, bytecode: &mut Vec<Op>) -> Result {
 		let start_index = bytecode.len();
 		let span = block.span;
 		if block.is_empty() {
@@ -348,7 +409,7 @@ impl IRgen {
 		Ok(())
 	}
 
-	fn gen_branch(&mut self, branch: Branch, span: Span, bytecode: &mut Vec<Op>) -> Result {
+	fn gen_branch(&mut self, branch: res::Branch, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		if branch.if_block.is_empty()
 			&& branch
 				.else_block
@@ -384,11 +445,10 @@ impl IRgen {
 		Ok(())
 	}
 
-	fn gen_loop(&mut self, block: Block, span: Span, bytecode: &mut Vec<Op>) -> Result {
+	fn gen_loop(&mut self, block: res::Block, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		let start = bytecode.len();
 		self.loop_stack.push(self.label_counter);
-		let end_label = format!("loop_end@{}", self.label_counter);
-		let start_label = self.gen_label_name("loop_start");
+		let (start_label, end_label) = self.gen_label_header("loop");
 		bytecode.push(Op::Label(start_label.clone()));
 		self.gen_block(block, bytecode)?;
 		bytecode.push(Op::Goto(start_label));
@@ -401,14 +461,13 @@ impl IRgen {
 	fn gen_while(
 		&mut self,
 		condition: RNodeSpan,
-		block: Block,
+		block: res::Block,
 		span: Span,
 		bytecode: &mut Vec<Op>,
 	) -> Result {
 		let start = bytecode.len();
 		self.loop_stack.push(self.label_counter);
-		let end_label = format!("loop_end@{}", self.label_counter);
-		let start_label = self.gen_label_name("loop_start");
+		let (start_label, end_label) = self.gen_label_header("loop");
 		bytecode.push(Op::Label(start_label.clone()));
 		self.node_gen(condition, bytecode)?;
 		let block_start_index = bytecode.len();
@@ -421,23 +480,11 @@ impl IRgen {
 		self.span_map.push(start, bytecode.len(), span);
 		Ok(())
 	}
+}
 
+impl IRgen {
 	/// Compiles a function's body and wraps it in a callable `Function` value.
-	fn gen_func_lit(&mut self, func: FunctionLit, span: Span) -> Result<Function> {
-		let mut bytecode = vec![];
-		if func.captures {
-			todo!()
-		}
-		let func_start_label = self.gen_label_name("func_start");
-		bytecode.push(Op::Label(func_start_label.clone()));
-
-		let mut func_code = Vec::new();
-		if func.block.is_empty() {
-			func_code.push(Op::Push(IrLiteral::Null));
-			func_code.push(Op::Ret);
-		} else {
-			self.gen_block(func.block, &mut func_code)?;
-		}
+	fn gen_func_lit(&mut self, func: res::FunctionLit, span: Span) -> Result<Function> {
 		if func.symbols.len() > u8::MAX.into() {
 			return Err(
 				GenErr::TooManyArguments(func.symbols.len()).to_errorbox(span, self.file_id)
@@ -445,21 +492,36 @@ impl IRgen {
 		}
 		let param_count = func.symbols.len() as u8;
 		let local_count = param_count as usize + func.local_count;
-		func_code.push(Op::Push(IrLiteral::Null));
-		func_code.push(Op::Ret);
-		bytecode.append(&mut func_code);
-		let func_end_label = self.gen_label_name("func_end");
-		bytecode.push(Op::Label(func_end_label));
 
+		let (func_start_label, func_end_label) = self.gen_label_header("func");
+		let func_header = Op::Label(func_start_label.clone());
+		if func.captures {
+			todo!()
+		}
+
+		let mut func_body = vec![];
+		let mut has_result = false;
+		if let Some(last) = func.block.last() {
+			has_result = matches!(last.item, RNode::Result(_));
+			self.gen_block(func.block, &mut func_body)?;
+		};
+
+		if !has_result {
+			func_body.push(Op::Push(IrLiteral::Null));
+		}
+		func_body.push(Op::Ret);
+
+		let func_footer = { Op::Label(func_end_label) };
 		let val = Function {
 			address: func_start_label,
 			local_count,
 			param_count,
 		};
-		self.functions.append(&mut bytecode);
+		self.functions.push(func_header);
+		self.functions.append(&mut func_body);
+		self.functions.push(func_footer);
 		self.fn_end_indexes
 			.push((self.functions.len() - 2).to_spanned(span));
-
 		Ok(val)
 	}
 
@@ -482,7 +544,6 @@ impl IRgen {
 			self.node_gen(node, bytecode)?;
 		}
 		self.span_map.push(args_start, bytecode.len(), span);
-
 		self.node_gen(callee, bytecode)?;
 		bytecode.push(Op::Call(arg_len as u8));
 		self.span_map.push(start, bytecode.len(), span);
@@ -512,6 +573,65 @@ impl IRgen {
 		}
 		bytecode.push(Op::MakeList(len));
 		self.span_map.push(start, bytecode.len(), span);
+		Ok(())
+	}
+}
+impl IRgen {
+	#[allow(unused)]
+	fn gen_class(&mut self, class: res::ClassLit, span: Span, bytecode: &mut Vec<Op>) -> Result {
+		let class_index = bytecode.len();
+		bytecode.push(Op::NoOp);
+		let (ctor_address, ctor_end_address) = self.gen_label_header("ctor");
+		let mut translated = ClassLit {
+			name: class.name,
+			fields: HashMap::with_capacity(class.fields.len()),
+			methods: HashMap::with_capacity(class.fields.len()),
+			ctor_address: ctor_address.clone(),
+		};
+		let ctor_header = IrNode::Label(ctor_address);
+		let mut ctor_body = vec![];
+		for (name, prop) in class.fields.into_iter() {
+			let _prop_span = prop.span;
+
+			let field = Field {
+				private: prop.private,
+				readonly: prop.readonly,
+			};
+			translated.fields.insert(name, field);
+			match prop.item.default {
+				Some(prop) if name.is_static => {
+					let start = bytecode.len();
+					let span = prop.span;
+					self.node_gen(prop, bytecode)?;
+					bytecode.push(IrNode::SetProperty(name.id));
+					self.span_map.push(start, bytecode.len(), span);
+				}
+				Some(prop) => {
+					self.node_gen(prop, &mut ctor_body)?;
+					ctor_body.push(IrNode::SetProperty(name.id));
+				}
+				None => {}
+			}
+		}
+		bytecode[class_index] = IrNode::Push(IrLiteral::Class(translated));
+		if class.is_global {
+			bytecode.push(IrNode::StoreGlobal(class.id));
+			if class.name.is_none() {
+				bytecode.push(IrNode::LoadLocal(class.id));
+			}
+		} else {
+			bytecode.push(IrNode::StoreLocal(class.id));
+			if class.name.is_none() {
+				bytecode.push(IrNode::LoadGlobal(class.id));
+			}
+		}
+		let ctor_footer = IrNode::Label(ctor_end_address);
+		self.functions.push(ctor_header);
+		self.functions.append(&mut ctor_body);
+		self.functions.push(IrNode::Ret);
+		self.functions.push(ctor_footer);
+		self.fn_end_indexes
+			.push((self.functions.len() - 2).to_spanned(span));
 		Ok(())
 	}
 }
@@ -569,14 +689,14 @@ impl IRgen {
 			}
 
 			RNode::Return(expr) => self.gen_return(expr.deref_item(), span, bytecode)?,
-			RNode::Literal(literal) => match literal {
-				Literal::ListLit(lit) => self.gen_list(lit, span, bytecode)?,
-				Literal::ClassLit(_) => {}
-				literal if literal.is_literal() => {
-					let lit = self.gen_literal(literal, span)?;
-					self.push_val(lit, span, bytecode);
-				}
-				literal => todo!("{literal:?}"),
+			RNode::Literal(literal) => {
+				let lit = self.gen_literal(literal, span)?;
+				self.push_val(lit, span, bytecode);
+			}
+			RNode::ComplexLiteral(literal) => match literal {
+				res::ComplexLiteral::ListLit(lit) => self.gen_list(lit, span, bytecode)?,
+				res::ComplexLiteral::ClassLit(class) => self.gen_class(class, span, bytecode)?,
+				res::ComplexLiteral::RecordLit(_) => todo!(),
 			},
 			node => {
 				todo!("{node:?}");

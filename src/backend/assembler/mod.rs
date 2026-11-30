@@ -15,9 +15,9 @@ pub struct Assembler {
 }
 
 impl Default for Assembler {
-    fn default() -> Self {
-        Self::new()
-    }
+	fn default() -> Self {
+		Self::new()
+	}
 }
 
 impl Assembler {

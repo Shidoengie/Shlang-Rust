@@ -20,7 +20,7 @@ use crate::{
 		opkind::*,
 	},
 	lang_errors::{ErrorBox, ToErrorBox},
-	symbols::SymbolArray,
+	symbols::{FieldKey, SymbolArray},
 	utils::compact_iter_debug,
 };
 
@@ -485,12 +485,10 @@ impl IRgen {
 impl IRgen {
 	/// Compiles a function's body and wraps it in a callable `Function` value.
 	fn gen_func_lit(&mut self, func: res::FunctionLit, span: Span) -> Result<Function> {
-		if func.symbols.len() > u8::MAX.into() {
-			return Err(
-				GenErr::TooManyArguments(func.symbols.len()).to_errorbox(span, self.file_id)
-			);
+		if func.args.len() > u8::MAX.into() {
+			return Err(GenErr::TooManyArguments(func.args.len()).to_errorbox(span, self.file_id));
 		}
-		let param_count = func.symbols.len() as u8;
+		let param_count = func.args.len() as u8;
 		let local_count = param_count as usize + func.local_count;
 
 		let (func_start_label, func_end_label) = self.gen_label_header("func");
@@ -577,7 +575,6 @@ impl IRgen {
 	}
 }
 impl IRgen {
-	#[allow(unused)]
 	fn gen_class(&mut self, class: res::ClassLit, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		let class_index = bytecode.len();
 		bytecode.push(Op::NoOp);
@@ -590,28 +587,15 @@ impl IRgen {
 		};
 		let ctor_header = IrNode::Label(ctor_address);
 		let mut ctor_body = vec![];
-		for (name, prop) in class.fields.into_iter() {
-			let _prop_span = prop.span;
-
-			let field = Field {
-				private: prop.private,
-				readonly: prop.readonly,
-			};
-			translated.fields.insert(name, field);
-			match prop.item.default {
-				Some(prop) if name.is_static => {
-					let start = bytecode.len();
-					let span = prop.span;
-					self.node_gen(prop, bytecode)?;
-					bytecode.push(IrNode::SetProperty(name.id));
-					self.span_map.push(start, bytecode.len(), span);
-				}
-				Some(prop) => {
-					self.node_gen(prop, &mut ctor_body)?;
-					ctor_body.push(IrNode::SetProperty(name.id));
-				}
-				None => {}
-			}
+		for field in class.fields.into_iter() {
+			let key = field.0;
+			let field_info = self.gen_field(field, bytecode, &mut ctor_body)?;
+			translated.fields.insert(key, field_info);
+		}
+		for method in class.methods {
+			translated
+				.methods
+				.insert(method.0, self.gen_method(method.1.item, method.1.span)?);
 		}
 		bytecode[class_index] = IrNode::Push(IrLiteral::Class(translated));
 		if class.is_global {
@@ -633,6 +617,49 @@ impl IRgen {
 		self.fn_end_indexes
 			.push((self.functions.len() - 2).to_spanned(span));
 		Ok(())
+	}
+	fn gen_method(&mut self, method: res::Method, span: Span) -> Result<Method> {
+		let proto = res::FunctionLit {
+			block: method.block,
+			captures: false,
+			local_count: method.local_count,
+			args: method.args,
+		};
+		let func = self.gen_func_lit(proto, span)?;
+		let method = Method {
+			address: func.address,
+			local_count: func.local_count,
+			param_count: func.param_count,
+			private: method.private,
+		};
+		Ok(method)
+	}
+	fn gen_field(
+		&mut self,
+		(name, prop): (FieldKey, Spanned<res::Field>),
+		bytecode: &mut Vec<Op>,
+		ctor_body: &mut Vec<Op>,
+	) -> Result<Field> {
+		let _prop_span = prop.span;
+		let field = Field {
+			private: prop.private,
+			readonly: prop.readonly,
+		};
+		match prop.item.default {
+			Some(prop) if name.is_static => {
+				let start = bytecode.len();
+				let span = prop.span;
+				self.node_gen(prop, bytecode)?;
+				bytecode.push(IrNode::SetProperty(name.id));
+				self.span_map.push(start, bytecode.len(), span);
+			}
+			Some(prop) => {
+				self.node_gen(prop, ctor_body)?;
+				ctor_body.push(IrNode::SetProperty(name.id));
+			}
+			None => {}
+		}
+		Ok(field)
 	}
 }
 impl IRgen {
@@ -698,9 +725,27 @@ impl IRgen {
 				res::ComplexLiteral::ClassLit(class) => self.gen_class(class, span, bytecode)?,
 				res::ComplexLiteral::RecordLit(_) => todo!(),
 			},
-			node => {
-				todo!("{node:?}");
+			RNode::FieldAccess(expr, kind) => {
+				let start = bytecode.len();
+				self.node_gen(expr.deref_item(), bytecode)?;
+				match kind.item {
+					res::AccessType::Method {
+						callee,
+						callee_span,
+						args,
+						arg_span,
+					} => {
+						todo!()
+					}
+					res::AccessType::Property(prop) => {
+						let start = bytecode.len();
+						bytecode.push(IrNode::GetProperty(prop));
+						self.span_map.push(start, bytecode.len(), kind.span);
+					}
+				}
+				self.span_map.push(start, bytecode.len(), span);
 			}
+			node => {}
 		};
 		Ok(())
 	}

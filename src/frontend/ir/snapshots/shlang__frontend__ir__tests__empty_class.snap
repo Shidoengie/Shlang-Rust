@@ -1,0 +1,33 @@
+---
+source: src/frontend/ir/tests.rs
+description: "Test: empty_class\n──────────────────────────────────────────────────────────────────────────────────\nclass Foo {}"
+expression: source
+info: ir_expr
+---
+Ir {
+    file_id: FileId(0),
+    span_map: SpanMap {},
+    global_count: 4,
+    local_count: 1,
+    symbol_pool: SymbolArray {
+        0: "input",
+        1: "println",
+        2: "str_len",
+        3: "parse_str",
+        4: "Foo",
+    },
+    globals: [],
+} = [
+    Push(ClassLit {
+    name: Some(
+        SymbolId(4)[6:9],
+    ),
+    fields: {},
+    methods: {},
+}),
+    StoreLocal(0),
+    Stop,
+    Label("ctor_start@0"),
+    Ret,
+    Label("ctor_end@0"),
+]

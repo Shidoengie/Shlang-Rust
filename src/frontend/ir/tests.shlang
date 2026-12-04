@@ -28,3 +28,23 @@ loop {
 while true {
 	break
 }
+//empty_class
+class Foo {}
+//class_literal_with_mixed_properties
+class Foo { let a; static b; }
+//class_with_default_properties
+class Foo {let a = 10;}
+//class_with_default_static_properties
+class Foo {static a = 10;}
+//class_literal_with_methods
+class Foo {
+	func abc(a,b,c) {
+		return 10;
+	}
+}
+//class_literal_with_static_methods
+class Foo {
+	static func abc(a,b,c) {
+		return 10;
+	}
+}

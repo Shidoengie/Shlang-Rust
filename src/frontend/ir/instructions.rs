@@ -55,6 +55,7 @@ pub enum IrNode {
 	GetProperty(SymbolId),
 	SetProperty(SymbolId),
 	NewInstance,
+	CallMethod(u8),
 }
 
 impl Display for IrNode {

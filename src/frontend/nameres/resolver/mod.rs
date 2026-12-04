@@ -330,7 +330,7 @@ impl NameRes<'_> {
 		let local_count = self.scopes.leave_frame();
 		let block = block?;
 		Ok(FunctionLit {
-			symbols: args,
+			args,
 			block,
 			captures: func.captures,
 			local_count,

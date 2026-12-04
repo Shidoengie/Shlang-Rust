@@ -303,7 +303,7 @@ pub struct Decl {
 #[derive(Clone, Deserialize, Serialize)]
 pub struct FunctionLit {
 	pub captures: bool,
-	pub symbols: Vec<usize>,
+	pub args: Vec<usize>,
 	pub block: Block,
 	pub local_count: usize,
 }
@@ -314,9 +314,9 @@ impl Debug for FunctionLit {
 		} else {
 			write!(f, "Function(")?;
 		}
-		for (index, id) in self.symbols.iter().enumerate() {
+		for (index, id) in self.args.iter().enumerate() {
 			write!(f, "{id}")?;
-			if index + 1 != self.symbols.len() {
+			if index + 1 != self.args.len() {
 				write!(f, ", ")?;
 			}
 		}

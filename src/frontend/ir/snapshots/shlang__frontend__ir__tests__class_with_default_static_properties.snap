@@ -38,7 +38,7 @@ Ir {
     methods: {},
 }),
     Push(Int(10)),
-    SetProperty(SymbolId(5)),
+    RefSetProperty(SymbolId(5)),
     StoreLocal(0),
     Stop,
     Label("ctor_start@0"),

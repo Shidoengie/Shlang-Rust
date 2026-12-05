@@ -332,7 +332,7 @@ impl NameRes<'_> {
 		Ok(FunctionLit {
 			args,
 			block,
-			captures: func.captures,
+			captures: false,
 			local_count,
 		})
 	}
@@ -373,12 +373,12 @@ impl NameRes<'_> {
 				arg_span,
 				callee,
 				callee_span,
-			} => AccessType::Method {
+			} => AccessType::Method(MethodAccess {
 				callee,
 				callee_span,
 				arg_span,
 				args: self.resolve_list(args)?,
-			},
+			}),
 			ast::AccessType::Property(prop) => AccessType::Property(*prop),
 		}
 		.to_spanned(field.requested.span);

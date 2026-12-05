@@ -407,23 +407,13 @@ impl Parser<'_> {
 			let block = self.parse_block()?;
 			let last_span = self.expect_next()?.span;
 
-			return Ok(FunctionLit {
-				args,
-				block,
-				captures: true,
-			}
-			.to_nodespan(first_span + last_span));
+			return Ok(FunctionLit { args, block }.to_nodespan(first_span + last_span));
 		}
 		let last_span = self.peek_some()?.span;
 		let expr = self.parse_node(false)?;
 		let span = expr.span;
 		let block = vec![Node::Return(expr.box_item()).to_spanned(span)].to_spanned(span);
-		Ok(FunctionLit {
-			args,
-			block,
-			captures: true,
-		}
-		.to_nodespan(first_span + last_span))
+		Ok(FunctionLit { args, block }.to_nodespan(first_span + last_span))
 	}
 	/// This function parses the parameters of function definitions aka: func >(one,two)<
 	fn parse_func_params(&mut self) -> Result<Vec<Symbol>> {
@@ -468,7 +458,6 @@ impl Parser<'_> {
 			FunctionLit {
 				block,
 				args: params,
-				captures: false,
 			}
 			.to_nodespan(func_span)
 			.box_item(),
@@ -484,12 +473,7 @@ impl Parser<'_> {
 	fn build_func(&mut self) -> Result<Node> {
 		let args = self.parse_func_params()?;
 		let block = self.parse_block()?;
-		Ok(FunctionLit {
-			args,
-			block,
-			captures: false,
-		}
-		.into())
+		Ok(FunctionLit { args, block }.into())
 	}
 	/// This uses build_func to create the function and then converts it into a nodespan
 	/// this is so it can be used in a block

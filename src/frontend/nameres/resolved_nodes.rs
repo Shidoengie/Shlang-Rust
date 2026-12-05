@@ -327,12 +327,14 @@ impl Debug for FunctionLit {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum AccessType {
 	Property(SymbolId),
-	Method {
-		callee: SymbolId,
-		callee_span: Span,
-		args: Vec<RNodeSpan>,
-		arg_span: Span,
-	},
+	Method(MethodAccess),
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct MethodAccess {
+	pub callee: SymbolId,
+	pub callee_span: Span,
+	pub args: Vec<RNodeSpan>,
+	pub arg_span: Span,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct ClassLit {

@@ -20,7 +20,7 @@ use crate::{
 		opkind::*,
 	},
 	lang_errors::{ErrorBox, ToErrorBox},
-	symbols::{FieldKey, SymbolArray},
+	symbols::{FieldKey, SymbolArray, SymbolId},
 	utils::compact_iter_debug,
 };
 
@@ -330,7 +330,7 @@ impl IRgen {
 		bytecode: &mut Vec<Op>,
 	) -> Result {
 		let start = bytecode.len();
-		match target.item.clone() {
+		match target.item {
 			RNode::Variable { id, is_global } => {
 				self.node_gen(value, bytecode)?;
 				bytecode.push(if is_global {
@@ -650,16 +650,71 @@ impl IRgen {
 				let start = bytecode.len();
 				let span = prop.span;
 				self.node_gen(prop, bytecode)?;
-				bytecode.push(IrNode::SetProperty(name.id));
+				bytecode.push(Op::RefSetProperty(name.id));
 				self.span_map.push(start, bytecode.len(), span);
 			}
 			Some(prop) => {
 				self.node_gen(prop, ctor_body)?;
-				ctor_body.push(IrNode::SetProperty(name.id));
+				ctor_body.push(Op::RefSetProperty(name.id));
 			}
 			None => {}
 		}
 		Ok(field)
+	}
+}
+impl IRgen {
+	fn gen_property_access(
+		&mut self,
+		target: RNodeSpan,
+		property: SymbolId,
+		span: Span,
+		bytecode: &mut Vec<Op>,
+	) -> Result {
+		self.node_gen(target, bytecode)?;
+		let property_start = bytecode.len();
+		bytecode.push(Op::GetProperty(property));
+		self.span_map.push(property_start, bytecode.len(), span);
+		Ok(())
+	}
+
+	fn gen_method_access(
+		&mut self,
+		target: RNodeSpan,
+		method: res::MethodAccess,
+		span: Span,
+		bytecode: &mut Vec<Op>,
+	) -> Result {
+		let start = bytecode.len();
+		let arg_len = method.args.len();
+		if arg_len > u8::MAX.into() {
+			return Err(GenErr::TooManyArguments(arg_len).to_errorbox(span, self.file_id));
+		}
+		for arg in method.args {
+			self.node_gen(arg, bytecode)?;
+		}
+		self.node_gen(target, bytecode)?;
+		bytecode.push(Op::CallMethod(arg_len as u8, method.callee));
+		self.span_map.push(start, bytecode.len(), span);
+		Ok(())
+	}
+	fn gen_field_access(
+		&mut self,
+		expr: Spanned<RNode>,
+		kind: Spanned<res::AccessType>,
+		span: Span,
+		bytecode: &mut Vec<IrNode>,
+	) -> Result {
+		let start = bytecode.len();
+		match kind.item {
+			res::AccessType::Method(method) => {
+				self.gen_method_access(expr, method, span, bytecode)?
+			}
+			res::AccessType::Property(prop) => {
+				self.gen_property_access(expr, prop, kind.span, bytecode)?
+			}
+		}
+		self.span_map.push(start, bytecode.len(), span);
+		Ok(())
 	}
 }
 impl IRgen {
@@ -726,24 +781,7 @@ impl IRgen {
 				res::ComplexLiteral::RecordLit(_) => todo!(),
 			},
 			RNode::FieldAccess(expr, kind) => {
-				let start = bytecode.len();
-				self.node_gen(expr.deref_item(), bytecode)?;
-				match kind.item {
-					res::AccessType::Method {
-						callee,
-						callee_span,
-						args,
-						arg_span,
-					} => {
-						todo!()
-					}
-					res::AccessType::Property(prop) => {
-						let start = bytecode.len();
-						bytecode.push(IrNode::GetProperty(prop));
-						self.span_map.push(start, bytecode.len(), kind.span);
-					}
-				}
-				self.span_map.push(start, bytecode.len(), span);
+				self.gen_field_access(expr.deref_item(), kind, span, bytecode)?;
 			}
 			node => {}
 		};

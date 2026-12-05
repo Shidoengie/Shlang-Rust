@@ -359,15 +359,10 @@ impl Decl {
 pub struct FunctionLit {
 	pub block: Block,
 	pub args: Vec<Spanned<SymbolId>>,
-	pub captures: bool,
 }
 impl Debug for FunctionLit {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		if self.captures {
-			write!(f, "Closure(")?;
-		} else {
-			write!(f, "Function(")?;
-		}
+		write!(f, "Function(")?;
 		for (index, name) in self.args.iter().enumerate() {
 			write!(f, "{:?}", name.item)?;
 			if index + 1 != self.args.len() {

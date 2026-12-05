@@ -48,3 +48,7 @@ class Foo {
 		return 10;
 	}
 }
+//chained_access
+"foo".a.b.c.d
+//method access
+"foo".hello(1,2,3)

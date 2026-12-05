@@ -54,8 +54,10 @@ pub enum IrNode {
 	MakeList(usize),
 	GetProperty(SymbolId),
 	SetProperty(SymbolId),
+	/// Sets a property without popping the class
+	RefSetProperty(SymbolId),
 	NewInstance,
-	CallMethod(u8),
+	CallMethod(u8, SymbolId),
 }
 
 impl Display for IrNode {

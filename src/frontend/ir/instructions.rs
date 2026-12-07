@@ -67,8 +67,9 @@ impl Display for IrNode {
 			IrNode::Push(lit) => write!(f, "push {}", lit),
 			IrNode::SetNull => write!(f, "setnull"),
 			IrNode::SwapWith(value) => write!(f, "swapwith {value}"),
-			IrNode::SetProperty(id) => write!(f, "setproperty {id}"),
-			IrNode::GetProperty(id) => write!(f, "getproperty {id}"),
+			IrNode::SetProperty(id) => write!(f, "setprop {id}"),
+			IrNode::GetProperty(id) => write!(f, "getprop {id}"),
+			IrNode::RefSetProperty(id) => write!(f, "refsetprop {id}"),
 			others => {
 				let mut string_repr = format!("{others:?}");
 				string_repr.make_ascii_lowercase();

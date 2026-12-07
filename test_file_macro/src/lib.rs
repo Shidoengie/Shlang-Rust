@@ -153,7 +153,19 @@ pub fn test_file(input: TokenStream) -> TokenStream {
 						insta::with_settings!(
 							{ description => &crate::testing::format_test_description(name, source) },
 							{
-								let result = #function(source);
+								let result = std::panic::catch_unwind(|| #function(source) );
+								let result = match result {
+									Ok(result) => result,
+									Err(payload) => {
+										let message = payload
+											.downcast_ref::<String>()
+											.map(String::as_str)
+											.or_else(|| payload.downcast_ref::<&str>().copied())
+											.unwrap_or("non-string panic payload");
+										insta::assert_debug_snapshot!(name, format!("PANICKED: {message}"));
+										return;
+									}
+								};
 								if let Ok(source) = result {
 									insta::assert_debug_snapshot!(name, source);
 								} else {

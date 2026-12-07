@@ -1,7 +1,7 @@
 use crate::{
 	backend::vm::values::*,
 	collections::{FileId, SpanMap},
-	symbols::SymbolArray,
+	symbols::{SymbolArray, SymbolId},
 	utils::compact_iter_debug,
 };
 
@@ -100,8 +100,15 @@ pub enum OpCode {
 	IndexMut,
 	MakeList,
 	SetProperty,
+	RefSetProperty,
 	GetProperty,
 	NewInstance,
+	CallMethodN,
+	CallMethod,
+	CallMethod1,
+	CallMethod2,
+	CallMethod3,
+	CallMethod4,
 }
 
 impl Display for OpCode {
@@ -111,5 +118,24 @@ impl Display for OpCode {
 		string_repr = string_repr.replace('(', " ");
 		string_repr = string_repr.replace(")", "");
 		write!(f, "{}", string_repr)
+	}
+}
+
+pub struct CallMethodArgs {
+	pub id: SymbolId,
+	pub arity: u8,
+}
+impl From<CallMethodArgs> for u64 {
+	fn from(value: CallMethodArgs) -> Self {
+		let out = value.id.0.get() as u64;
+		value.arity as u64 | out << 8
+	}
+}
+impl From<u64> for CallMethodArgs {
+	fn from(value: u64) -> Self {
+		let id = unsafe { SymbolId::new_unchecked((value >> 8) as u32) };
+		let mask = u64::MAX << 8;
+		let arity = (value & !mask) as u8;
+		CallMethodArgs { id, arity }
 	}
 }

@@ -302,18 +302,13 @@ pub struct Decl {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct FunctionLit {
-	pub captures: bool,
 	pub args: Vec<usize>,
 	pub block: Block,
 	pub local_count: usize,
 }
 impl Debug for FunctionLit {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		if self.captures {
-			write!(f, "Closure(")?;
-		} else {
-			write!(f, "Function(")?;
-		}
+		write!(f, "Function(")?;
 		for (index, id) in self.args.iter().enumerate() {
 			write!(f, "{id}")?;
 			if index + 1 != self.args.len() {

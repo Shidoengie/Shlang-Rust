@@ -269,11 +269,23 @@ impl Scope {
 		if let Some(key) = self.globals.get(&var_name) {
 			return Some(key);
 		}
-		self.child_frames
-			.iter()
-			.rev()
-			.find_map(|frame| frame.get_var(var_name))
-			.or_else(|| self.main_frame.get_var(var_name))
+		if let Some(var) = self.main_frame.get_var(var_name) {
+			return Some(var);
+		}
+
+		for (depth, frame) in self.child_frames.iter().rev().enumerate() {
+			let Some(var) = frame.get_var(var_name) else {
+				continue;
+			};
+			if depth == 0 {
+				return Some(var);
+			}
+			todo!(
+				"attempted to get var {} outside of the current frame at depth {depth} but capturing hasnt yet been implemented. please try again when capturing is implemented :)",
+				var.name
+			)
+		}
+		None
 	}
 	pub fn get_vars<const U: usize>(&self, vars: [SymbolId; U]) -> [Option<&VarInfo>; U] {
 		const ARRAY_REPEAT_VALUE: Option<&VarInfo> = None;
@@ -437,7 +449,7 @@ mod tests {
 		scope.define(VarBuilder::new(symbol(1)));
 		assert_eq!(scope.leave_frame(), 1);
 	}
-
+	/// this test will always fail until capturing is implemented
 	#[test]
 	fn nested_frames_can_resolve_enclosing_locals() {
 		let mut scope = Scope::new();

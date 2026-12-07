@@ -466,7 +466,7 @@ impl Parser<'_> {
 		.with_modifier_span(func_keyword);
 
 		decl.hoisted = self.in_toplevel;
-		dbg!(decl.hoisted);
+
 		Ok(decl.to_nodespan(func_span))
 	}
 	/// This creates the function object which is passed as a value

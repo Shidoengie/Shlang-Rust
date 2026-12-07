@@ -380,11 +380,10 @@ impl<'a> StackVM<'a> {
 				self.inc_ip();
 				Ok(())
 			}
+			OpCode::NewInstance => self.exec_new_instance(),
 			_ => todo!(),
 		}
 	}
-
-	// --- Helper logic for larger branches ---
 
 	fn exec_branch(&mut self, jump_if_true: bool) -> Result {
 		let position = self.get_index()?;
@@ -795,6 +794,24 @@ impl<'a> StackVM<'a> {
 			}
 			_ => todo!(),
 		}
+	}
+}
+impl<'a> StackVM<'a> {
+	fn exec_new_instance(&mut self) -> Result {
+		let target = self.pop_raw()?;
+		let Value::ObjectRef(ref_id) = target.value else {
+			return self.type_error(Type::ObjectRef, target);
+		};
+		let obj = &self.objects[ref_id];
+		let Object::Class(class) = obj else {
+			return Err(ErrCode::InvalidType {
+				expected: Type::Class,
+				got: obj.into(),
+			}
+			.into_vmerr(target.origin));
+		};
+		todo!();
+		Ok(())
 	}
 }
 impl<'a> ByteCode<'a> {

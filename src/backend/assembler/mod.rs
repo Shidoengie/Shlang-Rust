@@ -164,6 +164,7 @@ impl Assembler {
 			IrNode::Neg => OpCode::Neg,
 			IrNode::Stop => OpCode::Exit,
 			IrNode::Ret => OpCode::Ret,
+			IrNode::NewInstance => OpCode::NewInstance,
 			IrNode::SwapWith(lit) => {
 				self.push_opcode(OpCode::SwapWith);
 				self.push_literal(lit);
@@ -185,6 +186,22 @@ impl Assembler {
 					return;
 				}
 			},
+			IrNode::CallMethod(arity, id) => {
+				let op = match arity {
+					0 => OpCode::CallMethod,
+					1 => OpCode::CallMethod1,
+					2 => OpCode::CallMethod2,
+					3 => OpCode::CallMethod3,
+					4 => OpCode::CallMethod4,
+					_ => {
+						self.push_op(OpCode::CallMethodN, CallMethodArgs { id, arity }.into());
+						return;
+					}
+				};
+				self.push_opcode(op);
+				self.push_symbol(id);
+				return;
+			}
 			IrNode::GetProperty(prop) => {
 				self.push_opcode(OpCode::GetProperty);
 				self.push_symbol(prop);
@@ -195,11 +212,15 @@ impl Assembler {
 				self.push_symbol(prop);
 				return;
 			}
+			IrNode::RefSetProperty(prop) => {
+				self.push_opcode(OpCode::RefSetProperty);
+				self.push_symbol(prop);
+				return;
+			}
 			IrNode::MakeList(list) => {
 				self.push_usize_op(OpCode::MakeList, list);
 				return;
 			}
-			_ => todo!(),
 		};
 		self.ops.push(code);
 	}

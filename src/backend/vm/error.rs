@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::values::Value;
 use crate::{
+	backend::vm::values::Object,
 	collections::{SpanMap, spans::*},
 	lang_errors::{ErrorBox, LangError, LangSpan, MsgBuilder, ToErrorBox},
 };
@@ -106,6 +107,7 @@ pub enum Type {
 	List,
 	Null,
 	Function,
+	Class,
 	Custom(String),
 	ObjectRef,
 }
@@ -121,6 +123,32 @@ impl From<Value> for Type {
 			Value::Function(_) => Self::Function,
 			Value::NativeFunction(_) => Self::Function,
 			Value::ObjectRef(_) => Self::ObjectRef,
+		}
+	}
+}
+impl From<Object> for Type {
+	fn from(value: Object) -> Self {
+		match value {
+			Object::Class(_) => Type::Class,
+			Object::Native(obj) if obj.get_typename() == "List" => Type::List,
+			Object::Native(obj) => Type::Custom(obj.get_typename().to_owned()),
+			Object::Instance(obj) => match obj.name {
+				Some(name) => Type::Custom(format!("<instance#{}>", name)),
+				None => Type::Custom(format!("<instance#anon>")),
+			},
+		}
+	}
+}
+impl From<&Object> for Type {
+	fn from(value: &Object) -> Self {
+		match value {
+			Object::Class(_) => Type::Class,
+			Object::Native(obj) if obj.get_typename() == "List" => Type::List,
+			Object::Native(obj) => Type::Custom(obj.get_typename().to_owned()),
+			Object::Instance(obj) => match obj.name {
+				Some(name) => Type::Custom(format!("<instance#{}>", name)),
+				None => Type::Custom(format!("<instance#anon>")),
+			},
 		}
 	}
 }

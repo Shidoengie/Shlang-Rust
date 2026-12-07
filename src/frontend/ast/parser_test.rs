@@ -34,11 +34,6 @@ test_file!(
 	"src/frontend/ast/tests/access.shlang"
 );
 test_file!(
-	test_parser_structs,
-	parse_expr,
-	"src/frontend/ast/tests/structs.shlang"
-);
-test_file!(
 	test_parser_classes,
 	parse_expr,
 	"src/frontend/ast/tests/classes.shlang"

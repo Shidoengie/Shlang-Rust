@@ -493,9 +493,6 @@ impl IRgen {
 
 		let (func_start_label, func_end_label) = self.gen_label_header("func");
 		let func_header = Op::Label(func_start_label.clone());
-		if func.captures {
-			todo!()
-		}
 
 		let mut func_body = vec![];
 		let mut has_result = false;
@@ -621,7 +618,7 @@ impl IRgen {
 	fn gen_method(&mut self, method: res::Method, span: Span) -> Result<Method> {
 		let proto = res::FunctionLit {
 			block: method.block,
-			captures: false,
+
 			local_count: method.local_count,
 			args: method.args,
 		};
@@ -783,7 +780,27 @@ impl IRgen {
 			RNode::FieldAccess(expr, kind) => {
 				self.gen_field_access(expr.deref_item(), kind, span, bytecode)?;
 			}
-			node => {}
+			RNode::Result(node) => self.node_gen(node.deref_item(), bytecode)?,
+			RNode::Constructor { target, params } => {
+				self.node_gen(target.deref_item(), bytecode)?;
+				bytecode.push(Op::NewInstance);
+				//sorts hashmaps on debug as to not give me an aneurism when debugging :)
+				#[cfg(debug_assertions)]
+				let params = {
+					let mut collected: Vec<(SymbolId, RNodeSpan)> = params.into_iter().collect();
+					collected.sort_unstable_by_key(|(left, _)| *left);
+					collected
+				};
+				for (key, param) in params {
+					self.node_gen(param, bytecode)?;
+					bytecode.push(Op::RefSetProperty(key));
+				}
+			}
+			RNode::ForLoop {
+				loop_var,
+				list,
+				block,
+			} => todo!(),
 		};
 		Ok(())
 	}

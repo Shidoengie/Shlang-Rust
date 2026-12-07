@@ -64,7 +64,7 @@ impl<'store> NameRes<'store> {
 	}
 	pub fn resolve_expr<'a>(&mut self, expr: ast::Ast<'a>) -> Result<ResolvedAstNode<'a>> {
 		self.file_id = expr.file_id;
-		self.scopes.enter_frame();
+
 		let node = self.resolve_node(expr.node);
 		let local_count = self.scopes.leave_frame();
 		let node = node?;
@@ -332,7 +332,7 @@ impl NameRes<'_> {
 		Ok(FunctionLit {
 			args,
 			block,
-			captures: false,
+
 			local_count,
 		})
 	}
@@ -511,7 +511,6 @@ impl NameRes<'_> {
 				Ok(RNode::UnaryNode(un.kind, target).to_spanned(span))
 			}
 			AstNode::Constructor(con) => self.resolve_constructor(con).ok_to_spanned(span),
-
 			AstNode::ContinueNode => Ok(RNode::Continue.to_spanned(span)),
 			AstNode::BreakNode => Ok(RNode::Break.to_spanned(span)),
 			AstNode::Bool(v) => Ok(RNode::Literal(Literal::Bool(v)).to_spanned(span)),

@@ -113,10 +113,11 @@ impl FieldData {
 		(self.0 & Self::READONLY.0) != 0
 	}
 }
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Instance {
 	pub name: Option<SymbolId>,
-	pub fields: HashMap<SymbolId, Value>,
+	pub fields: HashMap<SymbolId, Field>,
 }
 impl fmt::Debug for Instance {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

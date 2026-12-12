@@ -4,9 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
 	collections::{
-		FileId, sorted_debug_map,
+		sorted_debug_map,
 		spans::{Span, Spanned},
+		FileId,
 	},
+	frontend::nameres::scope::VarId,
 	frontend::opkind::*,
 	symbols::{FieldKey, Symbol, SymbolArray, SymbolId},
 };
@@ -30,8 +32,7 @@ pub enum ResolvedNode {
 		value: NodeRefSpan,
 	},
 	Variable {
-		id: usize,
-		is_global: bool,
+		id: VarId,
 	},
 	Decl(Decl),
 	Index {
@@ -55,7 +56,7 @@ pub enum ResolvedNode {
 		params: HashMap<SymbolId, Spanned<ResolvedNode>>,
 	},
 	ForLoop {
-		loop_var: usize,
+		loop_var: u16,
 		list: NodeRefSpan,
 		block: Block,
 	},
@@ -175,16 +176,16 @@ complex_literals_from!(ClassLit);
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ResolvedAstNode<'a> {
 	pub node: RNodeSpan,
-	pub global_count: usize,
-	pub local_count: usize,
+	pub global_count: u32,
+	pub local_count: u16,
 	pub symbol_pool: SymbolArray<'a>,
 	pub file_id: FileId,
 }
 impl<'a> ResolvedAstNode<'a> {
 	pub fn new(
 		node: RNodeSpan,
-		global_count: usize,
-		local_count: usize,
+		global_count: u32,
+		local_count: u16,
 		symbol_pool: SymbolArray<'a>,
 		file_id: FileId,
 	) -> Self {
@@ -201,8 +202,8 @@ impl<'a> ResolvedAstNode<'a> {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ResolvedAst<'a> {
 	pub proc: Vec<RNodeSpan>,
-	pub global_count: usize,
-	pub local_count: usize,
+	pub global_count: u32,
+	pub local_count: u16,
 	pub symbol_pool: SymbolArray<'a>,
 	pub file_id: FileId,
 }
@@ -212,15 +213,7 @@ pub type RNodeSpan = Spanned<ResolvedNode>;
 impl Debug for ResolvedNode {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::Variable { id, is_global } => {
-				write!(f, "Variable(")?;
-				if *is_global {
-					write!(f, "global {id})")?;
-				} else {
-					write!(f, "{id})")?;
-				};
-				Ok(())
-			}
+			Self::Variable { id } => write!(f, "Variable({id:?})"),
 			Self::Literal(lit) => Debug::fmt(lit, f),
 			Self::ComplexLiteral(lit) => Debug::fmt(lit, f),
 			Self::Break => f.write_str("Break"),
@@ -295,16 +288,15 @@ pub struct Branch {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Decl {
-	pub id: usize,
+	pub id: VarId,
 	pub expr: NodeRefSpan,
-	pub is_global: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct FunctionLit {
-	pub args: Vec<usize>,
+	pub args: Vec<u16>,
 	pub block: Block,
-	pub local_count: usize,
+	pub local_count: u16,
 }
 impl Debug for FunctionLit {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -333,8 +325,7 @@ pub struct MethodAccess {
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct ClassLit {
-	pub id: usize,
-	pub is_global: bool,
+	pub id: VarId,
 	pub name: Option<Symbol>,
 	#[serde(with = "crate::symbols::field_key_map")]
 	pub fields: HashMap<FieldKey, Spanned<Field>>,
@@ -346,7 +337,6 @@ impl Debug for ClassLit {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("ClassLit")
 			.field("id", &self.id)
-			.field("is_global", &self.is_global)
 			.field("name", &self.name)
 			.field("fields", &sorted_debug_map(&self.fields))
 			.field("methods", &sorted_debug_map(&self.methods))
@@ -364,8 +354,8 @@ pub struct Field {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Method {
 	pub block: Block,
-	pub args: Vec<usize>,
-	pub local_count: usize,
+	pub args: Vec<u16>,
+	pub local_count: u16,
 	pub name_span: Span,
 	pub modifier_span: Span,
 	pub private: bool,
@@ -396,16 +386,13 @@ mod serde_tests {
 			),
 		);
 		let ast = ResolvedAst {
-			proc: vec![
-				ClassLit {
-					id: 0,
-					is_global: false,
-					name: None,
-					fields,
-					methods: HashMap::new(),
-				}
-				.to_rnodespan(span),
-			],
+			proc: vec![ClassLit {
+				id: VarId::Local(0),
+				name: None,
+				fields,
+				methods: HashMap::new(),
+			}
+			.to_rnodespan(span)],
 			global_count: 0,
 			local_count: 0,
 			symbol_pool: symbols.into_packed(),

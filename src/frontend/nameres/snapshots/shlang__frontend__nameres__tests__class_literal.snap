@@ -7,8 +7,9 @@ info: test_globals
 ResolvedAst {
     proc: [
         ClassLit {
-            id: 4,
-            is_global: true,
+            id: Global(
+                4,
+            ),
             name: Some(
                 SymbolId(4)[6:9],
             ),

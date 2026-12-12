@@ -3,7 +3,7 @@
 
 use std::io::{self, Write};
 
-use crate::backend::vm::values::FuncPtr;
+use crate::backend::vm::values::{FuncPtr, Object};
 
 use super::values::{NativeFunction, Value};
 
@@ -15,11 +15,15 @@ pub fn get_builtins() -> Vec<Value> {
 		NativeFunction::new(PARSE_STR, 1).unwrap().into(),
 	]
 }
-pub const PARSE_STR: FuncPtr = |_, args| {
-	let Value::String(string) = &args[0] else {
+pub const PARSE_STR: FuncPtr = |vm, args| {
+	let Value::ObjectRef(ref_id) = &args[0] else {
 		return Ok(Value::Null);
 	};
-	let Ok(result) = string.parse::<f64>() else {
+	let ref_id = *ref_id;
+	let Some(Object::String(content)) = vm.get_object(ref_id) else {
+		return Ok(Value::Null);
+	};
+	let Ok(result) = content.parse::<f64>() else {
 		return Ok(Value::Null);
 	};
 	if result.fract() == 0.0 {

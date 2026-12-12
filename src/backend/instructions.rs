@@ -16,7 +16,7 @@ pub struct ByteCode<'a> {
 	pub op_args: Box<[u64]>,
 	pub span_map: SpanMap,
 	pub global_count: usize,
-	pub local_count: usize,
+	pub local_count: u16,
 	pub globals: Box<[Value]>,
 	pub const_pool: Box<[Value]>,
 	pub symbol_pool: SymbolArray<'a>,

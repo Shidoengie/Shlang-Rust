@@ -7,20 +7,23 @@ info: test_locals
 ResolvedAstNode {
     node: Do {
         Decl {
-            id: 0,
+            id: Local(
+                0,
+            ),
             expr: Int(10)[13:15],
-            is_global: false,
         }[5:15],
         Decl {
-            id: 1,
+            id: Local(
+                1,
+            ),
             expr: Function(0){
                 Decl {
-                    id: 1,
-                    expr: Variable(0)[38:39],
-                    is_global: false,
+                    id: Local(
+                        1,
+                    ),
+                    expr: Variable(Local(0))[38:39],
                 }[30:39],
             }[22:28],
-            is_global: false,
         }[22:28],
     }[3:44],
     global_count: 4,

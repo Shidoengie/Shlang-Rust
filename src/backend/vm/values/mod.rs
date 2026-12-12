@@ -4,26 +4,29 @@ use std::{
 	fmt::{self, Write},
 };
 mod native;
+mod objects;
 use crate::{
 	backend::vm::error::{ErrCode, Type},
 	collections::sorted_debug_map,
 	symbols::{FieldKey, SymbolId},
 };
 pub use native::*;
+pub use objects::*;
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[repr(u8)]
 pub enum Value {
 	#[default]
-	Undefined = 0,
+	Undefined,
 	Null,
 	Int(i64),
 	Float(f64),
 	Bool(bool),
-	String(String),
-	Function(Function),
+	Function {
+		address: usize,
+		data: FuncData,
+	},
 	#[serde(skip)]
 	NativeFunction(NativeFunction),
 	ObjectRef(usize),
@@ -35,10 +38,10 @@ impl Value {
 			Self::ObjectRef(v) => write!(f, "<object@{v}>"),
 			Self::Int(v) => write!(f, "{v}i"),
 			Self::Float(v) => write!(f, "{v}f"),
-			Self::String(v) => write!(f, "\"{v}\""),
+
 			Self::Null => write!(f, "null"),
 			Self::Undefined => write!(f, "undefined"),
-			Self::Function(v) => write!(f, "<function@{}>", v.address),
+			Self::Function { address, data: _ } => write!(f, "<function@{address}>"),
 			Self::NativeFunction(_) => write!(f, "<nativefunction>"),
 		}
 	}
@@ -49,11 +52,10 @@ impl fmt::Display for Value {
 			Self::Bool(v) => write!(f, "{v}"),
 			Self::Int(v) => write!(f, "{v}"),
 			Self::Float(v) => write!(f, "{v}"),
-			Self::String(v) => write!(f, "{v}"),
 			Self::ObjectRef(v) => write!(f, "<object@{v}>"),
 			Self::Null => write!(f, "null"),
 			Self::Undefined => write!(f, "undefined"),
-			Self::Function(v) => write!(f, "<function@{}>", v.address),
+			Self::Function { address, data: _ } => write!(f, "<function@{address}>"),
 			Self::NativeFunction(_) => write!(f, "<nativefunction>"),
 		}
 	}
@@ -62,12 +64,30 @@ impl fmt::Display for Value {
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 pub struct Function {
 	pub address: usize,
-	pub local_count: usize,
-	pub param_count: u8,
+	pub data: FuncData,
 }
 impl From<Function> for Value {
 	fn from(value: Function) -> Self {
-		Self::Function(value)
+		Self::Function {
+			address: value.address,
+			data: value.data,
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct FuncData(u32);
+impl FuncData {
+	pub const fn new(local_count: u16, param_count: u8) -> Self {
+		Self(((local_count as u32) << 8) | param_count as u32)
+	}
+
+	pub const fn get_local_count(&self) -> u16 {
+		(self.0 >> 8) as u16
+	}
+
+	pub const fn get_param_count(&self) -> u8 {
+		(self.0 & u8::MAX as u32) as u8
 	}
 }
 #[derive(Clone, Deserialize, Serialize)]
@@ -134,4 +154,17 @@ pub enum Object {
 	Native(Box<dyn NativeTrait>),
 	Instance(Instance),
 	Class(Class),
+	List(ListObject),
+	String(StringObj),
+}
+#[cfg(test)]
+mod tests {
+	use super::FuncData;
+
+	#[test]
+	fn test_funcdata_packing() {
+		let data = FuncData::new(20, 2);
+		assert_eq!(data.get_local_count(), 20);
+		assert!(data.get_param_count() == 2);
+	}
 }

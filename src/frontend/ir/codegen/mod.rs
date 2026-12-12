@@ -12,10 +12,13 @@ pub use error::GenErr;
 
 use super::instructions::{IrNode as Op, *};
 use crate::{
-	collections::{Span, SpanMap, Spanned, spans::IntoSpanned},
+	collections::{spans::IntoSpanned, Span, SpanMap, Spanned},
 	frontend::{
-		nameres::resolved_nodes::{
-			self as res, RNodeSpan, ResolvedAst, ResolvedAstNode, ResolvedNode as RNode,
+		nameres::{
+			resolved_nodes::{
+				self as res, RNodeSpan, ResolvedAst, ResolvedAstNode, ResolvedNode as RNode,
+			},
+			VarId,
 		},
 		opkind::*,
 	},
@@ -55,7 +58,7 @@ pub struct Ir<'a> {
 	pub globals: Vec<IrLiteral>,
 	pub span_map: SpanMap,
 	pub global_count: usize,
-	pub local_count: usize,
+	pub local_count: u16,
 	pub symbol_pool: SymbolArray<'a>,
 }
 impl Debug for Ir<'_> {
@@ -152,7 +155,7 @@ impl IRgen {
 	pub fn generate_expr(expr: ResolvedAstNode) -> Result<Ir> {
 		let mut codegen = Self {
 			file_id: expr.file_id,
-			globals: Vec::with_capacity(expr.global_count),
+			globals: Vec::with_capacity(expr.global_count as usize),
 			loop_stack: Vec::with_capacity(4),
 			..Default::default()
 		};
@@ -165,7 +168,7 @@ impl IRgen {
 			ops: bytecode,
 			globals: codegen.globals,
 			span_map: codegen.span_map,
-			global_count: expr.global_count,
+			global_count: expr.global_count as usize,
 			symbol_pool: expr.symbol_pool,
 			local_count: expr.local_count,
 		})
@@ -175,7 +178,7 @@ impl IRgen {
 	pub fn generate(prog: ResolvedAst) -> Result<Ir> {
 		let mut codegen = Self {
 			file_id: prog.file_id,
-			globals: Vec::with_capacity(prog.global_count),
+			globals: Vec::with_capacity(prog.global_count as usize),
 			loop_stack: Vec::with_capacity(4),
 			..Default::default()
 		};
@@ -191,7 +194,7 @@ impl IRgen {
 			ops: bytecode,
 			globals: codegen.globals,
 			span_map: codegen.span_map,
-			global_count: prog.global_count,
+			global_count: prog.global_count as usize,
 			local_count: prog.local_count,
 			symbol_pool: prog.symbol_pool,
 		})
@@ -290,32 +293,28 @@ impl IRgen {
 	/// Generates the expression's value, then stores it in a local.
 	fn gen_vardecl(&mut self, decl: res::Decl, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		let start = bytecode.len();
-		let res::Decl {
-			id,
-			is_global,
-			expr,
-		} = decl;
+		let res::Decl { id, expr } = decl;
 		let expr_span = expr.span;
 		let expr = *expr.item;
-		if is_global {
-			match expr {
-				RNode::ComplexLiteral(_) => {
-					self.globals.push(IrLiteral::Null);
+		match id {
+			VarId::Global(id) => {
+				match expr {
+					RNode::ComplexLiteral(_) => {
+						self.globals.push(IrLiteral::Null);
+					}
+					RNode::Literal(literal) => {
+						let lit = self.gen_literal(literal, expr_span)?;
+						self.globals.push(lit);
+						return Ok(());
+					}
+					expr => self.node_gen(Spanned::new(expr, expr_span), bytecode)?,
 				}
-				RNode::Literal(literal) => {
-					let lit = self.gen_literal(literal, expr_span)?;
-					self.globals.push(lit);
-					return Ok(());
-				}
-				expr => self.node_gen(Spanned::new(expr, expr_span), bytecode)?,
+				bytecode.push(Op::StoreGlobal(id));
 			}
-		} else {
-			self.node_gen(Spanned::new(expr, expr_span), bytecode)?;
-		}
-		if is_global {
-			bytecode.push(Op::StoreGlobal(id));
-		} else {
-			bytecode.push(Op::StoreLocal(id));
+			VarId::Local(id) => {
+				self.node_gen(Spanned::new(expr, expr_span), bytecode)?;
+				bytecode.push(Op::StoreLocal(id));
+			}
 		}
 		let stop = bytecode.len();
 		self.span_map.push(start, stop, span);
@@ -331,12 +330,11 @@ impl IRgen {
 	) -> Result {
 		let start = bytecode.len();
 		match target.item {
-			RNode::Variable { id, is_global } => {
+			RNode::Variable { id } => {
 				self.node_gen(value, bytecode)?;
-				bytecode.push(if is_global {
-					Op::StoreGlobal(id)
-				} else {
-					Op::StoreLocal(id)
+				bytecode.push(match id {
+					VarId::Global(id) => Op::StoreGlobal(id),
+					VarId::Local(id) => Op::StoreLocal(id),
 				});
 			}
 			RNode::Index { target, index } => {
@@ -356,18 +354,11 @@ impl IRgen {
 	}
 
 	/// Generates an instruction to load a variable's value onto the stack.
-	fn gen_variable_load(
-		&mut self,
-		id: usize,
-		is_global: bool,
-		span: Span,
-		bytecode: &mut Vec<Op>,
-	) -> Result {
+	fn gen_variable_load(&mut self, id: VarId, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		let start = bytecode.len();
-		bytecode.push(if is_global {
-			Op::LoadGlobal(id)
-		} else {
-			Op::LoadLocal(id)
+		bytecode.push(match id {
+			VarId::Global(id) => Op::LoadGlobal(id),
+			VarId::Local(id) => Op::LoadLocal(id),
 		});
 		let stop = bytecode.len();
 		self.span_map.push(start, stop, span);
@@ -489,7 +480,12 @@ impl IRgen {
 			return Err(GenErr::TooManyArguments(func.args.len()).to_errorbox(span, self.file_id));
 		}
 		let param_count = func.args.len() as u8;
-		let local_count = param_count as usize + func.local_count;
+		let local_count = (param_count as u16)
+			.checked_add(func.local_count)
+			.ok_or_else(|| {
+				GenErr::Unspecified("function local count exceeds u16".to_owned())
+					.to_errorbox(span, self.file_id)
+			})?;
 
 		let (func_start_label, func_end_label) = self.gen_label_header("func");
 		let func_header = Op::Label(func_start_label.clone());
@@ -595,15 +591,18 @@ impl IRgen {
 				.insert(method.0, self.gen_method(method.1.item, method.1.span)?);
 		}
 		bytecode[class_index] = IrNode::Push(IrLiteral::Class(translated));
-		if class.is_global {
-			bytecode.push(IrNode::StoreGlobal(class.id));
-			if class.name.is_none() {
-				bytecode.push(IrNode::LoadLocal(class.id));
+		match class.id {
+			VarId::Global(id) => {
+				bytecode.push(IrNode::StoreGlobal(id));
+				if class.name.is_none() {
+					bytecode.push(IrNode::LoadGlobal(id));
+				}
 			}
-		} else {
-			bytecode.push(IrNode::StoreLocal(class.id));
-			if class.name.is_none() {
-				bytecode.push(IrNode::LoadGlobal(class.id));
+			VarId::Local(id) => {
+				bytecode.push(IrNode::StoreLocal(id));
+				if class.name.is_none() {
+					bytecode.push(IrNode::LoadLocal(id));
+				}
 			}
 		}
 		let ctor_footer = IrNode::Label(ctor_end_address);
@@ -739,9 +738,7 @@ impl IRgen {
 			RNode::DoBlock(block) => {
 				self.gen_block(block, bytecode)?;
 			}
-			RNode::Variable { id, is_global } => {
-				self.gen_variable_load(id, is_global, span, bytecode)?
-			}
+			RNode::Variable { id } => self.gen_variable_load(id, span, bytecode)?,
 			RNode::Branch(branch) => self.gen_branch(branch, span, bytecode)?,
 			RNode::While { condition, block } => {
 				self.gen_while(condition.deref_item(), block, span, bytecode)?

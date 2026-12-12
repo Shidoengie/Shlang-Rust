@@ -7,8 +7,9 @@ info: test_globals
 ResolvedAst {
     proc: [
         ClassLit {
-            id: 4,
-            is_global: true,
+            id: Global(
+                4,
+            ),
             name: Some(
                 SymbolId(4)[6:13],
             ),
@@ -34,7 +35,7 @@ ResolvedAst {
                     block: [
                         Return(
                             FieldAccess(
-                                Variable(global 4)[66:70],
+                                Variable(Global(4))[66:70],
                                 Property(
                                     SymbolId(5),
                                 )[71:76],

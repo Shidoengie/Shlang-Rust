@@ -4,7 +4,7 @@ use std::{
 	fmt::{Debug, Display},
 };
 
-use crate::collections::{Spanned, sorted_debug_map};
+use crate::collections::{sorted_debug_map, Spanned};
 use crate::symbols::{FieldKey, SymbolId};
 use serde::{Deserialize, Serialize};
 
@@ -15,10 +15,10 @@ pub enum IrNode {
 	NoOp = 0,
 	Label(String),
 	Push(IrLiteral),
-	LoadLocal(usize),
-	StoreLocal(usize),
-	LoadGlobal(usize),
-	StoreGlobal(usize),
+	LoadLocal(u16),
+	StoreLocal(u16),
+	LoadGlobal(u32),
+	StoreGlobal(u32),
 	Pop,
 	Goto(String),
 	Branch(String),
@@ -122,7 +122,7 @@ impl Display for IrLiteral {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Function {
 	pub address: String,
-	pub local_count: usize,
+	pub local_count: u16,
 	pub param_count: u8,
 }
 impl Display for Function {
@@ -172,7 +172,7 @@ pub struct Field {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Method {
 	pub address: String,
-	pub local_count: usize,
+	pub local_count: u16,
 	pub param_count: u8,
 	pub private: bool,
 }

@@ -90,16 +90,28 @@ pub trait NativeTrait: std::fmt::Debug + Any {
 	fn get_typename(&self) -> &'static str {
 		std::any::type_name::<Self>()
 	}
-	fn lang_index(&self, _key: Value) -> NativeFuncResult {
+	fn lang_index(&self, _key: Value, _ctx: &mut StackVM) -> NativeFuncResult {
 		ErrCode::UnsupportedOperation {
 			op: "[x]".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_index_mut(&mut self, _key: Value, _value: Value) -> NativeFuncResult<()> {
+	fn lang_index_mut(
+		&mut self,
+		_key: Value,
+		_value: Value,
+		_ctx: &mut StackVM,
+	) -> NativeFuncResult<()> {
 		ErrCode::UnsupportedOperation {
 			op: "x[y] = z".to_string(),
+			target: Type::Custom(self.get_typename().to_owned()),
+		}
+		.into()
+	}
+	fn lang_add(&self, _value: Value, _ctx: &mut StackVM) -> NativeFuncResult {
+		ErrCode::UnsupportedOperation {
+			op: "x + y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
@@ -109,54 +121,6 @@ pub trait NativeTrait: std::fmt::Debug + Any {
 	}
 	fn get_type_id(&self) -> std::any::TypeId {
 		self.type_id()
-	}
-}
-
-#[derive(Debug)]
-pub struct ListObject(pub Vec<Value>);
-impl NativeTrait for ListObject {
-	fn call_native_method(
-		&mut self,
-		_name: &str,
-		_ctx: &mut StackVM,
-		_data: Vec<Value>,
-	) -> NativeFuncResult {
-		todo!()
-	}
-	fn get_typename(&self) -> &'static str {
-		"List"
-	}
-	fn lang_index_mut(&mut self, key: Value, value: Value) -> NativeFuncResult<()> {
-		let Value::Int(key) = key else {
-			return ErrCode::InvalidType {
-				expected: Type::Int,
-				got: key.into(),
-			}
-			.into();
-		};
-		if key < 0 || key as usize >= self.0.len() {
-			return ErrCode::IndexOutOfBounds.into();
-		}
-		let key = key as usize;
-		self.0[key] = value;
-		Ok(())
-	}
-	fn lang_index(&self, key: Value) -> NativeFuncResult {
-		let Value::Int(key) = key else {
-			return ErrCode::InvalidType {
-				expected: Type::Int,
-				got: key.into(),
-			}
-			.into();
-		};
-		if key < 0 {
-			return ErrCode::IndexOutOfBounds.into();
-		}
-		let key = key as usize;
-		let Some(val) = self.0.get(key) else {
-			return ErrCode::IndexOutOfBounds.into();
-		};
-		Ok(val.clone())
 	}
 }
 

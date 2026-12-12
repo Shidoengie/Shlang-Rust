@@ -236,11 +236,10 @@ impl Assembler {
 			IrLiteral::String(v) => Value::String(v),
 			IrLiteral::Function(func) => {
 				let address = self.get_label_address(&func.address);
-				Value::Function(Function {
+				Value::Function {
 					address,
-					local_count: func.local_count,
-					param_count: func.param_count,
-				})
+					data: FuncData::new(func.local_count, func.param_count),
+				}
 			}
 			_ => todo!(),
 		}

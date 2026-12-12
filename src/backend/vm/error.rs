@@ -22,6 +22,7 @@ pub enum ErrCode {
 	InvalidFuncArgs { expected: u8, got: u8 },
 	StackOverflow,
 	IndexOutOfBounds,
+	InvalidObjectRef(usize),
 }
 impl LangError for ErrorBox<ErrCode> {
 	fn msg(&self) -> ariadne::ReportBuilder<LangSpan, ariadne::ReportKind> {
@@ -56,6 +57,13 @@ impl LangError for ErrorBox<ErrCode> {
 			}
 			ErrCode::Unspecified(unspec) => {
 				MsgBuilder::build_unspecified_err(unspec.to_string(), self.span)
+			}
+			ErrCode::InvalidObjectRef(ref_id) => {
+				MsgBuilder::build_err("Invalid object reference", self.span)
+					.with_err_label(format!(
+						"The reference of id '{ref_id}' used by this expression doesnt exist anymore."
+					))
+					.get_inner()
 			}
 			ErrCode::InvalidFuncArgs { expected, got } => {
 				MsgBuilder::build_err("Invalid argument size", self.span)
@@ -119,8 +127,7 @@ impl From<Value> for Type {
 			Value::Int(_) => Self::Int,
 			Value::Null => Self::Null,
 			Value::Undefined => Self::Null,
-			Value::String(_) => Self::String,
-			Value::Function(_) => Self::Function,
+			Value::Function { .. } => Self::Function,
 			Value::NativeFunction(_) => Self::Function,
 			Value::ObjectRef(_) => Self::ObjectRef,
 		}
@@ -129,8 +136,9 @@ impl From<Value> for Type {
 impl From<Object> for Type {
 	fn from(value: Object) -> Self {
 		match value {
+			Object::String(_) => Type::String,
 			Object::Class(_) => Type::Class,
-			Object::Native(obj) if obj.get_typename() == "List" => Type::List,
+			Object::List(_) => Type::List,
 			Object::Native(obj) => Type::Custom(obj.get_typename().to_owned()),
 			Object::Instance(obj) => match obj.name {
 				Some(name) => Type::Custom(format!("<instance#{}>", name)),
@@ -143,7 +151,8 @@ impl From<&Object> for Type {
 	fn from(value: &Object) -> Self {
 		match value {
 			Object::Class(_) => Type::Class,
-			Object::Native(obj) if obj.get_typename() == "List" => Type::List,
+			Object::List(_) => Type::List,
+			Object::String(_) => Type::String,
 			Object::Native(obj) => Type::Custom(obj.get_typename().to_owned()),
 			Object::Instance(obj) => match obj.name {
 				Some(name) => Type::Custom(format!("<instance#{}>", name)),

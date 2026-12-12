@@ -2,12 +2,12 @@ mod error;
 use crate::{
 	collections::spans::{IntoSpanned, OkToSpanned, Span, Spanned},
 	frontend::{
-		FileStore,
 		ast::nodes::{self as ast, Node as AstNode},
 		nameres::{
 			resolved_nodes::*,
-			scope::{Scope, ScopeInfo, VarBuilder, VarInfo},
+			scope::{Scope, ScopeInfo, VarBuilder, VarId, VarInfo},
 		},
+		FileStore,
 	},
 	hashmap,
 	lang_errors::{ErrorBox, ToErrorBox},
@@ -151,14 +151,16 @@ impl NameRes<'_> {
 					Decl {
 						id: global.id,
 						expr,
-						is_global: true,
 					}
 					.to_rnodespan(node.span),
 				);
 			}
 			AstNode::ClassLit(class) => {
 				let name = class.name.map(|f| f.item);
-				let id = name.map(|name| self.scopes.globals[&name].id);
+				let id = name.map(|name| match self.scopes.globals[&name].id {
+					VarId::Global(id) => id,
+					VarId::Local(_) => unreachable!("top-level variables are always global"),
+				});
 				let class_info = self.scopes.enter_global_class(name, id);
 				let resolved = self.resolve_class(class);
 				self.scopes.leave_class();
@@ -166,7 +168,6 @@ impl NameRes<'_> {
 				local_decls.push(
 					ClassLit {
 						id: class_info.id,
-						is_global: true,
 						..class
 					}
 					.to_rnodespan(node.span),
@@ -205,12 +206,7 @@ impl NameRes<'_> {
 			}
 			_ => self.scopes.define(info),
 		};
-		Ok(Decl {
-			expr,
-			id,
-			is_global: false,
-		}
-		.to_rnodespan(span))
+		Ok(Decl { expr, id }.to_rnodespan(span))
 	}
 
 	fn resolve_list(&mut self, list: Vec<Spanned<AstNode>>) -> Result<Vec<RNodeSpan>> {
@@ -250,12 +246,9 @@ impl NameRes<'_> {
 			.to_errorbox(span, self.file_id));
 		}
 		Ok(RNode::Assignment {
-			target: RNode::Variable {
-				id: info.id,
-				is_global: info.global,
-			}
-			.to_spanned(target.span)
-			.box_item(),
+			target: RNode::Variable { id: info.id }
+				.to_spanned(target.span)
+				.box_item(),
 			value,
 		}
 		.to_spanned(span))
@@ -290,8 +283,7 @@ impl NameRes<'_> {
 			methods.insert(key, method);
 		}
 		Ok(ClassLit {
-			id: 0,
-			is_global: false,
+			id: VarId::Local(0),
 			methods,
 			fields,
 			name: class.name,
@@ -300,8 +292,12 @@ impl NameRes<'_> {
 	fn resolve_method(&mut self, method: ast::Method) -> Result<Method> {
 		let mut func_scope = ScopeInfo::default();
 		let mut args = vec![];
-		for (new_id, arg) in (1..).zip(method.args) {
-			func_scope.define(VarBuilder::new(arg.item).with_span(arg.span).finish(new_id));
+		for (new_id, arg) in (1_u16..).zip(method.args) {
+			func_scope.define(
+				VarBuilder::new(arg.item)
+					.with_span(arg.span)
+					.finish(VarId::Local(new_id)),
+			);
 			args.push(new_id);
 		}
 		self.scopes.enter_frame_with(func_scope);
@@ -322,7 +318,12 @@ impl NameRes<'_> {
 		let mut func_scope = ScopeInfo::default();
 		let mut args = vec![];
 		for (new_id, arg) in func.args.into_iter().enumerate() {
-			func_scope.define(VarBuilder::new(arg.item).with_span(arg.span).finish(new_id));
+			let new_id = u16::try_from(new_id).expect("function argument count exceeds u16");
+			func_scope.define(
+				VarBuilder::new(arg.item)
+					.with_span(arg.span)
+					.finish(VarId::Local(new_id)),
+			);
 			args.push(new_id);
 		}
 		self.scopes.enter_frame_with(func_scope);
@@ -355,7 +356,7 @@ impl NameRes<'_> {
 		base.define(
 			VarBuilder::new(forloop.symbol)
 				.with_span(forloop.symbol_span)
-				.finish(loop_var),
+				.finish(VarId::Local(loop_var)),
 		);
 		let list = self.resolve_node(forloop.list.deref_item())?.box_item();
 		let block = self.resolve_block_with(forloop.proc, base)?;
@@ -425,35 +426,25 @@ impl NameRes<'_> {
 				let class = resolved?;
 				Ok(ClassLit {
 					id: class_info.id,
-					is_global: false,
 					..class
 				}
 				.to_rnodespan(span))
 			}
 
 			AstNode::SelfValue => Ok(RNode::Variable {
-				id: 0,
-				is_global: false,
+				id: VarId::Local(0),
 			}
 			.to_spanned(span)),
 			AstNode::SelfTy => {
 				let Some(class) = self.scopes.class_stack.last() else {
 					return Err(NameErr::SelfOutsideClass.to_errorbox(span, self.file_id));
 				};
-				Ok(RNode::Variable {
-					id: class.id,
-					is_global: class.global,
-				}
-				.to_spanned(span))
+				Ok(RNode::Variable { id: class.id }.to_spanned(span))
 			}
 			AstNode::Assignment { target, value } => self.resolve_assignment(target, value, span),
 			AstNode::Variable(name) => {
 				let info = self.get_var(name, span)?;
-				Ok(RNode::Variable {
-					id: info.id,
-					is_global: info.global,
-				}
-				.to_spanned(span))
+				Ok(RNode::Variable { id: info.id }.to_spanned(span))
 			}
 
 			AstNode::FunctionLit(func) => self.resolve_function_lit(func).ok_to_rnodespan(span),

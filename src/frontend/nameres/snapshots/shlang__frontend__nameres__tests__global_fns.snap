@@ -7,21 +7,23 @@ info: test_globals
 ResolvedAst {
     proc: [
         Decl {
-            id: 4,
+            id: Global(
+                4,
+            ),
             expr: Function(){
                 Return(
                     Int(10),
                 )[25:31],
             }[18:23],
-            is_global: true,
         }[18:23],
         Decl {
-            id: 0,
+            id: Local(
+                0,
+            ),
             expr: Call {
-                callee: Variable(global 4)[8:9],
+                callee: Variable(Global(4))[8:9],
                 args: [],
             }[10:11],
-            is_global: false,
         }[0:11],
     ],
     global_count: 5,

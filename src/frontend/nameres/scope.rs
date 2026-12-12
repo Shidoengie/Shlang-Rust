@@ -1,6 +1,7 @@
 use std::{collections::HashMap, fmt::Debug};
 
 use nonmax::NonMaxU32;
+use serde::{Deserialize, Serialize};
 
 use crate::{
 	collections::{sorted_debug_map, spans::Span},
@@ -8,11 +9,28 @@ use crate::{
 	symbols::SymbolId,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum VarId {
+	Global(u32),
+	Local(u16),
+}
+
+impl Default for VarId {
+	fn default() -> Self {
+		Self::Global(0)
+	}
+}
+
+impl VarId {
+	pub const fn is_global(self) -> bool {
+		matches!(self, Self::Global(_))
+	}
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct VarInfo {
 	pub name: SymbolId,
-	pub id: usize,
-	pub global: bool,
+	pub id: VarId,
 	pub readonly: bool,
 	pub span: Option<Span>,
 	pub modifier_span: Option<Span>,
@@ -100,11 +118,10 @@ impl VarBuilder {
 	pub fn with_class(self, is_class: bool) -> Self {
 		Self { is_class, ..self }
 	}
-	pub fn finish(self, id: usize) -> VarInfo {
+	pub fn finish(self, id: VarId) -> VarInfo {
 		VarInfo {
 			name: self.name,
 			id,
-			global: self.global,
 			readonly: self.readonly,
 			span: self.span,
 			modifier_span: self.modifier_span,
@@ -117,8 +134,7 @@ impl VarBuilder {
 #[derive(Debug, Clone)]
 pub struct ClassInfo {
 	pub name: Option<SymbolId>,
-	pub id: usize,
-	pub global: bool,
+	pub id: VarId,
 }
 
 #[derive(Clone, Default)]
@@ -139,11 +155,11 @@ impl ScopeInfo {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Frame {
-	pub local_counter: usize,
-	pub max_local_count: usize,
+	pub local_counter: u16,
+	pub max_local_count: u16,
 	scope: ScopeInfo,
 	child_scopes: Vec<ScopeInfo>,
-	scope_local_count_stack: Vec<usize>,
+	scope_local_count_stack: Vec<u16>,
 }
 impl Frame {
 	pub fn enter_scope(&mut self) {
@@ -166,13 +182,16 @@ impl Frame {
 		let next_local = scope
 			.vars
 			.values()
-			.filter(|var| !var.global)
-			.map(|var| var.id.saturating_add(1))
+			.filter_map(|var| match var.id {
+				VarId::Local(id) => Some(id.saturating_add(1)),
+				VarId::Global(_) => None,
+			})
 			.max()
 			.unwrap_or(0);
-		self.reserve_local_slots(next_local);
+		self.reserve_local_slots(next_local.into());
 	}
 	fn reserve_local_slots(&mut self, local_count: usize) {
+		let local_count = u16::try_from(local_count).expect("local variable count exceeds u16");
 		self.local_counter = self.local_counter.max(local_count);
 		self.max_local_count = self.max_local_count.max(self.local_counter);
 	}
@@ -182,15 +201,18 @@ impl Frame {
 	fn current_scope(&self) -> &ScopeInfo {
 		self.child_scopes.last().unwrap_or(&self.scope)
 	}
-	pub fn define(&mut self, info: VarBuilder) -> usize {
+	pub fn define(&mut self, info: VarBuilder) -> VarId {
 		let id = self.local_counter;
-		self.local_counter += 1;
-		self.define_with_id(info.finish(id));
-		id
+		self.local_counter = self
+			.local_counter
+			.checked_add(1)
+			.expect("local variable count exceeds u16");
+		self.define_with_id(info.finish(VarId::Local(id)));
+		VarId::Local(id)
 	}
-	pub fn define_with_id(&mut self, info: VarInfo) -> usize {
+	pub fn define_with_id(&mut self, info: VarInfo) -> VarId {
 		assert!(
-			!info.global,
+			!info.id.is_global(),
 			"Global values should never be defined inside the frame"
 		);
 		let id = info.id;
@@ -199,11 +221,14 @@ impl Frame {
 		scope.define(info);
 		id
 	}
-	pub fn define_anon_symbol(&mut self) -> usize {
+	pub fn define_anon_symbol(&mut self) -> VarId {
 		let id = self.local_counter;
-		self.local_counter += 1;
+		self.local_counter = self
+			.local_counter
+			.checked_add(1)
+			.expect("local variable count exceeds u16");
 		self.max_local_count = self.max_local_count.max(self.local_counter);
-		id
+		VarId::Local(id)
 	}
 	pub fn get_var(&self, var_name: SymbolId) -> Option<&VarInfo> {
 		self.child_scopes
@@ -217,7 +242,7 @@ impl Frame {
 pub struct Scope {
 	main_frame: Frame,
 	child_frames: Vec<Frame>,
-	global_counter: usize,
+	global_counter: u32,
 	pub globals: HashMap<SymbolId, VarInfo>,
 	pub class_stack: Vec<ClassInfo>,
 }
@@ -239,18 +264,21 @@ impl Scope {
 	}
 	/// This function is temporary and will be removed in the future
 	pub fn with_defaults() -> Self {
-		fn map_globals(id: usize) -> (SymbolId, VarInfo) {
-			let symbol_id = SymbolId(NonMaxU32::new(id as u32).unwrap());
-			let info = VarBuilder::new_global(symbol_id).finish(id);
+		fn map_globals(id: u32) -> (SymbolId, VarInfo) {
+			let symbol_id = SymbolId(NonMaxU32::new(id).unwrap());
+			let info = VarBuilder::new_global(symbol_id).finish(VarId::Global(id));
 			(symbol_id, info)
 		}
-		let globals = (0..GLOBAL_NAME_MAP.len()).into_iter().map(map_globals);
+		let globals = (0..GLOBAL_NAME_MAP.len() as u32).map(map_globals);
 		Self::with_globals(HashMap::from_iter(globals))
 	}
 	pub fn with_globals(globals: HashMap<SymbolId, VarInfo>) -> Self {
 		let global_counter = globals
 			.values()
-			.map(|var| var.id.saturating_add(1))
+			.filter_map(|var| match var.id {
+				VarId::Global(id) => Some(id.saturating_add(1)),
+				VarId::Local(_) => None,
+			})
 			.max()
 			.unwrap_or(0);
 		Self {
@@ -263,7 +291,10 @@ impl Scope {
 #[allow(unused)]
 impl Scope {
 	fn inc_globals(&mut self) {
-		self.global_counter += 1;
+		self.global_counter = self
+			.global_counter
+			.checked_add(1)
+			.expect("global variable count exceeds u32");
 	}
 	pub fn get_var(&self, var_name: SymbolId) -> Option<&VarInfo> {
 		if let Some(key) = self.globals.get(&var_name) {
@@ -307,7 +338,7 @@ impl Scope {
 	pub fn leave_scope(&mut self) -> Option<ScopeInfo> {
 		self.current_frame_mut().leave_scope()
 	}
-	pub fn leave_frame(&mut self) -> usize {
+	pub fn leave_frame(&mut self) -> u16 {
 		if let Some(frame) = self.child_frames.pop() {
 			return frame.max_local_count;
 		}
@@ -325,7 +356,7 @@ impl Scope {
 	pub fn reserve_local_slots(&mut self, local_count: usize) {
 		self.current_frame_mut().reserve_local_slots(local_count);
 	}
-	pub fn next_local_id(&self) -> usize {
+	pub fn next_local_id(&self) -> u16 {
 		self.current_frame().local_counter
 	}
 
@@ -347,23 +378,18 @@ impl Scope {
 		} else {
 			self.current_frame_mut().define_anon_symbol()
 		};
-		let info = ClassInfo {
-			name,
-			id,
-			global: false,
-		};
+		let info = ClassInfo { name, id };
 		self.class_stack.push(info.clone());
 		info
 	}
-	pub fn enter_global_class(&mut self, name: Option<SymbolId>, id: Option<usize>) -> ClassInfo {
+	pub fn enter_global_class(&mut self, name: Option<SymbolId>, id: Option<u32>) -> ClassInfo {
 		let id = id.unwrap_or_else(|| {
 			let id = self.global_counter;
 			self.inc_globals();
 			id
 		});
 		let info = ClassInfo {
-			global: true,
-			id,
+			id: VarId::Global(id),
 			name,
 		};
 		self.class_stack.push(info.clone());
@@ -372,22 +398,22 @@ impl Scope {
 	pub fn leave_class(&mut self) {
 		self.class_stack.pop();
 	}
-	pub fn global_count(&self) -> usize {
+	pub fn global_count(&self) -> u32 {
 		self.global_counter
 	}
-	pub fn define(&mut self, value: VarBuilder) -> usize {
+	pub fn define(&mut self, value: VarBuilder) -> VarId {
 		if value.global {
 			let id = self.global_counter;
-			self.globals.insert(value.name, value.finish(id));
+			self.globals
+				.insert(value.name, value.finish(VarId::Global(id)));
 			self.inc_globals();
-			id
+			VarId::Global(id)
 		} else {
 			self.current_frame_mut().define(value)
 		}
 	}
-	pub fn define_with_id(&mut self, value: VarInfo) -> usize {
-		if value.global {
-			let id = value.id;
+	pub fn define_with_id(&mut self, value: VarInfo) -> VarId {
+		if let VarId::Global(id) = value.id {
 			// this is to avoid collisions
 			if id > self.global_counter {
 				self.global_counter = id;
@@ -396,7 +422,7 @@ impl Scope {
 				self.inc_globals();
 			}
 			self.globals.insert(value.name, value);
-			id
+			VarId::Global(id)
 		} else {
 			self.current_frame_mut().define_with_id(value)
 		}
@@ -423,17 +449,17 @@ mod tests {
 		scope.define(VarBuilder::new(symbol(1)));
 		scope.enter_scope();
 		scope.define(VarBuilder::new(symbol(2)));
-		assert_eq!(scope.get_var(symbol(2)).unwrap().id, 2);
+		assert_eq!(scope.get_var(symbol(2)).unwrap().id, VarId::Local(2));
 		scope.define(VarBuilder::new(symbol(2)));
-		assert_eq!(scope.get_var(symbol(2)).unwrap().id, 3);
+		assert_eq!(scope.get_var(symbol(2)).unwrap().id, VarId::Local(3));
 		assert!(scope.leave_scope().is_some());
 
 		scope.define(VarBuilder::new(symbol(3)));
-		assert_eq!(scope.get_var(symbol(3)).unwrap().id, 2);
+		assert_eq!(scope.get_var(symbol(3)).unwrap().id, VarId::Local(2));
 		assert!(scope.leave_scope().is_some());
 
 		scope.define(VarBuilder::new(symbol(4)));
-		assert_eq!(scope.get_var(symbol(4)).unwrap().id, 1);
+		assert_eq!(scope.get_var(symbol(4)).unwrap().id, VarId::Local(1));
 		assert_eq!(scope.leave_frame(), 4);
 	}
 
@@ -458,11 +484,11 @@ mod tests {
 
 		scope.enter_frame();
 		scope.define(VarBuilder::new(symbol(1)));
-		assert_eq!(scope.get_var(symbol(0)).unwrap().id, 0);
-		assert_eq!(scope.get_var(symbol(1)).unwrap().id, 0);
+		assert_eq!(scope.get_var(symbol(0)).unwrap().id, VarId::Local(0));
+		assert_eq!(scope.get_var(symbol(1)).unwrap().id, VarId::Local(0));
 		assert_eq!(scope.leave_frame(), 1);
 
-		assert_eq!(scope.get_var(symbol(0)).unwrap().id, 0);
+		assert_eq!(scope.get_var(symbol(0)).unwrap().id, VarId::Local(0));
 		assert_eq!(scope.leave_frame(), 1);
 	}
 
@@ -474,7 +500,7 @@ mod tests {
 		scope.define(VarBuilder::new(symbol(0)));
 		scope.define(VarBuilder::new(symbol(0)));
 
-		assert_eq!(scope.get_var(symbol(0)).unwrap().id, 1);
+		assert_eq!(scope.get_var(symbol(0)).unwrap().id, VarId::Local(1));
 		assert_eq!(scope.leave_frame(), 2);
 	}
 
@@ -482,14 +508,14 @@ mod tests {
 	fn prepopulated_scope_ids_advance_frame_local_counter() {
 		let mut scope = Scope::new();
 		let mut args = ScopeInfo::default();
-		args.define(VarBuilder::new(symbol(0)).finish(0));
+		args.define(VarBuilder::new(symbol(0)).finish(VarId::Local(0)));
 
 		scope.enter_frame();
 		scope.enter_scope_with(args);
 		scope.define(VarBuilder::new(symbol(1)));
 
-		assert_eq!(scope.get_var(symbol(0)).unwrap().id, 0);
-		assert_eq!(scope.get_var(symbol(1)).unwrap().id, 1);
+		assert_eq!(scope.get_var(symbol(0)).unwrap().id, VarId::Local(0));
+		assert_eq!(scope.get_var(symbol(1)).unwrap().id, VarId::Local(1));
 		assert!(scope.leave_scope().is_some());
 		assert_eq!(scope.leave_frame(), 2);
 	}
@@ -498,13 +524,13 @@ mod tests {
 	fn enter_frame_with_initializes_frame_scope_without_child_scope() {
 		let mut scope = Scope::new();
 		let mut args = ScopeInfo::default();
-		args.define(VarBuilder::new(symbol(0)).finish(0));
+		args.define(VarBuilder::new(symbol(0)).finish(VarId::Local(0)));
 
 		scope.enter_frame_with(args);
 		scope.define(VarBuilder::new(symbol(1)));
 
-		assert_eq!(scope.get_var(symbol(0)).unwrap().id, 0);
-		assert_eq!(scope.get_var(symbol(1)).unwrap().id, 1);
+		assert_eq!(scope.get_var(symbol(0)).unwrap().id, VarId::Local(0));
+		assert_eq!(scope.get_var(symbol(1)).unwrap().id, VarId::Local(1));
 		assert_eq!(scope.leave_frame(), 2);
 	}
 
@@ -513,6 +539,6 @@ mod tests {
 		let mut scope = Scope::new();
 		scope.define(VarBuilder::new(symbol(0)));
 
-		assert_eq!(scope.get_var(symbol(0)).unwrap().id, 0);
+		assert_eq!(scope.get_var(symbol(0)).unwrap().id, VarId::Local(0));
 	}
 }

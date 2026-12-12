@@ -16,9 +16,10 @@ ResolvedAstNode {
                 ][14:21],
                 block: [
                     Decl {
-                        id: 1,
-                        expr: Variable(0)[33:34],
-                        is_global: false,
+                        id: Local(
+                            1,
+                        ),
+                        expr: Variable(Local(0))[33:34],
                     }[25:34],
                 ][22:36],
             },

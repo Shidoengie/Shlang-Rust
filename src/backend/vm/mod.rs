@@ -167,7 +167,7 @@ impl<'a> StackVM<'a> {
 		// this is done so the builtins dont colide with the user defined globals
 		let mut new_globals = get_builtins();
 		new_globals.extend_from_slice(&bytecode.globals);
-		new_globals.resize(bytecode.global_count, Value::Undefined);
+		new_globals.resize(bytecode.global_count.into(), Value::Undefined);
 		let mut vm = Self {
 			ip: 0,
 			arg_cursor: 0,
@@ -184,12 +184,7 @@ impl<'a> StackVM<'a> {
 			_symbol_pool: bytecode.symbol_pool,
 		};
 
-		let synthetic = Function {
-			local_count: bytecode.local_count,
-			address: 0,
-			param_count: 0,
-		};
-		let frame = Frame::new(synthetic, 0);
+		let frame = Frame::new_toplevel(bytecode.local_count);
 		vm.call_stack = CallStack::new();
 		vm.push_frame(frame)
 			.expect("If this ever occurs something went wrong");
@@ -220,15 +215,34 @@ impl<'a> StackVM<'a> {
 		Ok(frame)
 	}
 	fn load_local(&mut self, id: usize) -> Result {
+		let index = self.ip;
 		let val = self
 			.expect_frame()?
 			.get(id)
-			.cloned()
-			.ok_or(ErrCode::InvalidStackIndex(id).into_vmerr(self.ip))?;
-		if matches!(val, Value::Undefined) {
-			return Err(ErrCode::UsedBeforeInit.into_vmerr(self.ip));
+			.ok_or(ErrCode::InvalidStackIndex(id).into_vmerr(index))?;
+		match val {
+			Value::Undefined => return Err(ErrCode::UsedBeforeInit.into_vmerr(index)),
+			Value::ObjectRef(id) => {
+				let id = *id;
+				let Some(obj) = self.objects.get(id) else {
+					return Err(
+						ErrCode::Unspecified("Invalid object id".to_string()).into_vmerr(index)
+					);
+				};
+				if let Object::String(string) = obj {
+					let id = self.add_object(Object::String(string.clone()));
+					self.push(id);
+				} else {
+					let obj = self.objects.inc_ref(id).unwrap();
+					self.push(obj);
+				}
+			}
+			value => {
+				let value = value.clone();
+				self.push(value);
+			}
 		}
-		self.push(val);
+
 		self.inc_ip();
 		Ok(())
 	}
@@ -251,8 +265,17 @@ impl<'a> StackVM<'a> {
 		}
 		.into_vmerr(origin))
 	}
+
 	fn add_object(&mut self, obj: impl Into<Object>) -> Value {
 		self.objects.add(obj.into())
+	}
+	pub(crate) fn get_object(&self, id: usize) -> Option<&Object> {
+		self.objects.get(id)
+	}
+	pub(crate) fn expect_object(&self, id: usize, origin: usize) -> Result<&Object> {
+		self.objects
+			.get(id)
+			.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(origin))
 	}
 	fn push_object(&mut self, obj: impl Into<Object>) {
 		let objref = self.objects.add(obj.into());
@@ -275,7 +298,8 @@ impl<'a> StackVM<'a> {
 		self.arg_cursor += 1;
 		oparg
 	}
-
+}
+impl<'a> StackVM<'a> {
 	fn exec_op(&mut self, op: OpCode) -> Result<()> {
 		match op {
 			OpCode::NoOp => {
@@ -520,16 +544,53 @@ impl<'a> StackVM<'a> {
 			}
 			.into_vmerr(self.ip));
 		}
+
 		Ok(())
 	}
+	fn exec_add_object(&mut self, left: IndexOrigin<usize>, right: IndexOrigin) -> Result {
+		let obj = self.expect_object(left.value, left.origin)?;
+		let value = match obj {
+			Object::Native(obj) => obj
+				.lang_add(right.value, self)
+				.map_err(|err| VmErr::new(self.ip, err))?,
+			Object::String(obj) => obj
+				.lang_add(right.value, self)
+				.map_err(|err| VmErr::new(self.ip, err))?,
+			Object::List(_) => {
+				return Err(ErrCode::UnsupportedOperation {
+					op: "+".to_string(),
+					target: Type::Class,
+				}
+				.into_vmerr(self.ip));
+			}
+			Object::Class(_) => {
+				return Err(ErrCode::UnsupportedOperation {
+					op: "+".to_string(),
+					target: Type::Class,
+				}
+				.into_vmerr(self.ip));
+			}
 
+			Object::Instance(inst) => {
+				todo!()
+			}
+		};
+		self.push(value);
+		Ok(())
+	}
 	fn exec_add(&mut self) -> Result {
-		let (lhs, rhs) = self.pop_pair()?;
-		self.typecheck_pair(&lhs, &rhs)?;
+		let (lhs, rhs) = self.pop_pair_raw()?;
+		self.typecheck_pair(&lhs.value, &rhs.value)?;
+		let lhs_origin = lhs.origin;
+		let lhs = lhs.value;
+		let rhs_origin = rhs.origin;
+		let rhs = rhs.value;
 		match (lhs, rhs) {
 			(Value::Int(left), Value::Int(right)) => self.push(Value::Int(left + right)),
 			(Value::Float(left), Value::Float(right)) => self.push(Value::Float(left + right)),
-			(Value::String(left), Value::String(right)) => self.push(Value::String(left + &right)),
+			(Value::ObjectRef(id), value) => {
+				self.exec_add_object((id, lhs_origin).into(), (value, rhs_origin).into())?
+			}
 			(val, _) => {
 				return Err(ErrCode::UnsupportedOperation {
 					op: "+".to_string(),
@@ -577,8 +638,6 @@ impl<'a> StackVM<'a> {
 
 	fn exec_eq(&mut self) -> Result {
 		let (lhs, rhs) = self.pop_pair()?;
-
-		// `Eq` supports more types than just numerics, so it gets a custom implementation.
 		let result = match (&lhs, &rhs) {
 			(left, right) if mem::discriminant(left) != mem::discriminant(right) => false,
 			(Value::Int(l), Value::Int(r)) => l == r,
@@ -670,23 +729,25 @@ impl<'a> StackVM<'a> {
 			},
 		}
 	}
-	fn exec_func_call(&mut self, func: Function, arg_len: u8) -> Result {
-		if arg_len != func.param_count {
+	fn exec_func_call(&mut self, address: usize, func_data: FuncData, arg_len: u8) -> Result {
+		let param_count = func_data.get_param_count();
+
+		if arg_len != param_count {
 			return Err(ErrCode::InvalidFuncArgs {
 				expected: arg_len,
-				got: func.param_count,
+				got: param_count,
 			}
 			.into_vmerr(self.ip));
 		}
-		let args = if func.param_count == 0 {
+		let args = if param_count == 0 {
 			vec![]
 		} else {
 			self.pop_chunk(arg_len as usize)
 		};
 
-		let mut frame = Frame::new(func, self.ip);
+		let mut frame = Frame::new(address, func_data, self.ip);
 		frame.set_values(&args);
-		let func_address = frame.func.address;
+		let func_address = frame.address;
 		self.push_frame(frame)?;
 		self.ip = func_address;
 		Ok(())
@@ -706,7 +767,7 @@ impl<'a> StackVM<'a> {
 
 		match value {
 			Value::NativeFunction(func) => self.exec_native_call(func, arg_len)?,
-			Value::Function(func) => self.exec_func_call(func, arg_len)?,
+			Value::Function { address, data } => self.exec_func_call(address, data, arg_len)?,
 			_ => {
 				return Err(ErrCode::InvalidType {
 					expected: Type::Function,
@@ -729,19 +790,24 @@ impl<'a> StackVM<'a> {
 	fn exec_index(&mut self) -> Result {
 		let refid = self.pop_raw()?;
 		let index = self.pop_raw()?;
-		if let Value::String(content) = refid.value {
-			return self.index_string(content, index);
-		}
+
 		let Value::ObjectRef(refid) = refid.value else {
 			return self.type_error(Type::ObjectRef, refid);
 		};
 		let Some(obj) = self.objects.get(refid) else {
-			return Err(ErrCode::Unspecified("Invalid object id".to_string()).into_vmerr(self.ip));
+			return Err(ErrCode::InvalidObjectRef(refid).into_vmerr(self.ip));
 		};
 		match obj {
+			Object::String(list) => {
+				let res = list
+					.lang_index(index.value, self)
+					.map_err(|err| VmErr::new(index.origin, err))?;
+				self.push(res);
+				Ok(())
+			}
 			Object::Native(list) => {
 				let res = list
-					.lang_index(index.value)
+					.lang_index(index.value, &self)
 					.map_err(|err| VmErr::new(index.origin, err))?;
 				self.push(res);
 
@@ -750,32 +816,7 @@ impl<'a> StackVM<'a> {
 			_ => todo!(),
 		}
 	}
-	fn index_string(&mut self, content: String, index: IndexOrigin) -> Result {
-		let Value::Int(index) = index.value else {
-			return self.type_error(Type::Int, index);
-		};
-		if index < 0 {
-			return Err(ErrCode::IndexOutOfBounds.into_vmerr(self.ip));
-		}
 
-		if content.is_ascii() {
-			let index = index as usize;
-			if index >= content.len() {
-				return Err(ErrCode::IndexOutOfBounds.into_vmerr(self.ip));
-			}
-			let ch = &content[index..index + 1];
-			self.push(Value::String(ch.to_owned()));
-			return Ok(());
-		}
-		let Some((_, ch)) = content
-			.par_char_indices()
-			.find_first(|(idx, _)| *idx == index as usize)
-		else {
-			return Err(ErrCode::IndexOutOfBounds.into_vmerr(self.ip));
-		};
-		self.push(Value::String(ch.to_string()));
-		Ok(())
-	}
 	fn exec_index_mut(&mut self) -> Result {
 		let target = self.pop_raw()?;
 		let index = self.pop()?;
@@ -784,11 +825,11 @@ impl<'a> StackVM<'a> {
 			return self.type_error(Type::ObjectRef, target);
 		};
 		let Some(obj) = self.objects.get_mut(id) else {
-			return Err(ErrCode::Unspecified("Invalid object id".to_string()).into_vmerr(self.ip));
+			return Err(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip));
 		};
 		match obj {
 			Object::Native(list) => {
-				list.lang_index_mut(index, value)
+				list.lang_index_mut(index, value, self)
 					.map_err(|err| VmErr::new(self.ip, err))?;
 				Ok(())
 			}

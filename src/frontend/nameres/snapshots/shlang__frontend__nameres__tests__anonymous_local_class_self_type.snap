@@ -7,12 +7,15 @@ info: test_globals
 ResolvedAst {
     proc: [
         Decl {
-            id: 4,
+            id: Global(
+                4,
+            ),
             expr: Function(){
                 Result(
                     ClassLit {
-                        id: 0,
-                        is_global: false,
+                        id: Local(
+                            0,
+                        ),
                         name: None,
                         fields: {
                             FieldKey {
@@ -36,7 +39,7 @@ ResolvedAst {
                                 block: [
                                     Return(
                                         FieldAccess(
-                                            Variable(0)[76:80],
+                                            Variable(Local(0))[76:80],
                                             Property(
                                                 SymbolId(5),
                                             )[81:86],
@@ -53,7 +56,6 @@ ResolvedAst {
                     },
                 )[21:94],
             }[5:13],
-            is_global: true,
         }[5:13],
     ],
     global_count: 5,

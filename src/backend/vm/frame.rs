@@ -1,20 +1,33 @@
 use std::ops::{Index, IndexMut};
 
+use crate::backend::vm::values::FuncData;
+
 use super::values::{Function, Value};
 #[derive(Debug)]
 pub struct Frame {
-	pub func: Function,
+	pub address: usize,
+	pub func_data: FuncData,
 	pub ret_address: usize,
 	pub locals: Box<[Value]>,
 }
 #[allow(unused)]
 impl Frame {
-	pub fn new(func: Function, ret_address: usize) -> Self {
-		let local_count = func.local_count;
+	pub fn new(address: usize, func_data: FuncData, ret_address: usize) -> Self {
+		let local_count: usize = func_data.get_local_count().into();
 		Self {
-			func,
+			address,
+			func_data,
 			ret_address,
 			locals: vec![Value::Undefined; local_count].into_boxed_slice(),
+		}
+	}
+	pub fn new_toplevel(local_count: u16) -> Self {
+		let func_data = FuncData::new(local_count, 0);
+		Self {
+			address: 0,
+			func_data,
+			ret_address: 0,
+			locals: vec![Value::Undefined; local_count as usize].into_boxed_slice(),
 		}
 	}
 	/// Gets a local variable from a given index

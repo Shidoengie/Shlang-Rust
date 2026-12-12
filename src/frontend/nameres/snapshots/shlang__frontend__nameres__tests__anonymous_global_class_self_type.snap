@@ -7,8 +7,9 @@ info: test_globals
 ResolvedAst {
     proc: [
         ClassLit {
-            id: 4,
-            is_global: true,
+            id: Global(
+                4,
+            ),
             name: None,
             fields: {
                 FieldKey {
@@ -32,7 +33,7 @@ ResolvedAst {
                     block: [
                         Return(
                             FieldAccess(
-                                Variable(global 4)[58:62],
+                                Variable(Global(4))[58:62],
                                 Property(
                                     SymbolId(4),
                                 )[63:68],

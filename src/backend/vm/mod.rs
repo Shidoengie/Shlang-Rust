@@ -6,7 +6,10 @@ mod tests;
 pub mod values;
 use rayon::{iter::ParallelIterator, str::ParallelString};
 use slab::Slab;
-use std::{mem, ops::Index};
+use std::{
+	mem,
+	ops::{Deref, Index},
+};
 use values::*;
 
 use crate::{
@@ -557,15 +560,18 @@ impl<'a> StackVM<'a> {
 
 		Ok(())
 	}
+
+	fn exec_add_native_obj(&self, left: &dyn NativeTrait, right: Value) -> Result<WholeValue> {
+		left.lang_add(right, self)
+			.map_err(|err| VmErr::new(self.ip, err))
+	}
 	fn exec_add_object(&mut self, left: IndexOrigin<usize>, right: IndexOrigin) -> Result {
 		let obj = self.expect_object(left.value, left.origin)?;
 		let value = match obj {
-			Object::Native(obj) => obj
-				.lang_add(right.value, self)
-				.map_err(|err| VmErr::new(self.ip, err))?,
-			Object::String(obj) => obj
-				.lang_add(right.value, self)
-				.map_err(|err| VmErr::new(self.ip, err))?,
+			Object::Native(obj) => self
+				.exec_add_native_obj(obj.deref(), right.value)?
+				.to_value(self),
+			Object::String(obj) => self.exec_add_native_obj(obj, right.value)?.to_value(self),
 			Object::List(_) => {
 				return Err(ErrCode::UnsupportedOperation {
 					op: "+".to_string(),
@@ -810,7 +816,7 @@ impl<'a> StackVM<'a> {
 		match obj {
 			Object::String(list) => {
 				let res = list
-					.lang_index(index.value, self)
+					.lang_index(index.value, &self)
 					.map_err(|err| VmErr::new(index.origin, err))?;
 				self.push(res);
 				Ok(())

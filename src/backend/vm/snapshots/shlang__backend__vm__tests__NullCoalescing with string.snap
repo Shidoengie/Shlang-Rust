@@ -5,7 +5,7 @@ expression: source
 info: vm_expr
 ---
 [
-    String(
-        "hello",
+    ObjectRef(
+        0,
     ),
 ]

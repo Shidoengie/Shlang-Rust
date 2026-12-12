@@ -1,27 +1,14 @@
 use rayon::{iter::ParallelIterator as _, str::ParallelString};
 
-use crate::backend::vm::{StackVM, values::*};
+use crate::backend::vm::{
+	StackVM,
+	values::{Object, *},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ListObject(pub Vec<Value>);
-impl NativeTrait for ListObject {
-	fn call_native_method(
-		&mut self,
-		_name: &str,
-		_ctx: &mut StackVM,
-		_data: Vec<Value>,
-	) -> NativeFuncResult {
-		todo!()
-	}
-	fn get_typename(&self) -> &'static str {
-		"List"
-	}
-	fn lang_index_mut(
-		&mut self,
-		key: Value,
-		value: Value,
-		_ctx: &mut StackVM,
-	) -> NativeFuncResult<()> {
+impl ListObject {
+	pub(crate) fn set_index(&mut self, key: Value, value: Value) -> NativeFuncResult<()> {
 		let Value::Int(key) = key else {
 			return ErrCode::InvalidType {
 				expected: Type::Int,
@@ -32,11 +19,32 @@ impl NativeTrait for ListObject {
 		if key < 0 || key as usize >= self.0.len() {
 			return ErrCode::IndexOutOfBounds.into();
 		}
-		let key = key as usize;
-		self.0[key] = value;
+		self.0[key as usize] = value;
 		Ok(())
 	}
-	fn lang_index(&self, key: Value, _ctx: &mut StackVM) -> NativeFuncResult {
+}
+impl NativeTrait for ListObject {
+	fn call_native_method(
+		&mut self,
+		_name: &str,
+		_data: Vec<Value>,
+		_ctx: &StackVM,
+	) -> NativeFuncResult {
+		todo!()
+	}
+	fn get_typename(&self) -> &'static str {
+		"List"
+	}
+	fn lang_index_mut(
+		&mut self,
+		key: Value,
+		value: Value,
+		_ctx: &StackVM,
+	) -> NativeFuncResult<Option<WholeValue>> {
+		self.set_index(key, value)?;
+		Ok(None)
+	}
+	fn lang_index(&self, key: Value, _ctx: &StackVM) -> OperatorResult {
 		let Value::Int(key) = key else {
 			return ErrCode::InvalidType {
 				expected: Type::Int,
@@ -51,17 +59,17 @@ impl NativeTrait for ListObject {
 		let Some(val) = self.0.get(key) else {
 			return ErrCode::IndexOutOfBounds.into();
 		};
-		Ok(val.clone())
+		Ok(val.clone().into())
 	}
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct StringObj(Box<str>);
 impl StringObj {
-	fn inject(self, vm: &mut StackVM) -> Value {
-		let obj = Object::String(self);
-		vm.add_object(obj)
+	pub fn as_str(&self) -> &str {
+		&self.0
 	}
-	fn from_value<'a>(value: Value, ctx: &'a mut StackVM) -> NativeFuncResult<&'a Self> {
+
+	fn from_value<'a>(value: Value, ctx: &'a StackVM) -> Result<&'a Self, NativeCallError> {
 		let Value::ObjectRef(ref_id) = value else {
 			return ErrCode::InvalidType {
 				expected: Type::String,
@@ -101,8 +109,8 @@ impl NativeTrait for StringObj {
 	fn call_native_method(
 		&mut self,
 		name: &str,
-		ctx: &mut StackVM,
 		data: Vec<Value>,
+		ctx: &StackVM,
 	) -> NativeFuncResult {
 		todo!()
 	}
@@ -110,11 +118,11 @@ impl NativeTrait for StringObj {
 		"String"
 	}
 
-	fn lang_get(&mut self, _name: &str, _ctx: &mut StackVM) -> Option<Value> {
+	fn lang_get(&mut self, _name: &str, _ctx: &StackVM) -> Option<Value> {
 		None
 	}
 
-	fn lang_index(&self, key: Value, ctx: &mut StackVM) -> NativeFuncResult {
+	fn lang_index(&self, key: Value, _ctx: &StackVM) -> OperatorResult {
 		let Value::Int(index) = key else {
 			return ErrCode::InvalidType {
 				expected: Type::Int,
@@ -132,7 +140,7 @@ impl NativeTrait for StringObj {
 			}
 			let ch = &self.0[index..index + 1];
 			let content = StringObj::from(ch);
-			return Ok(content.inject(ctx));
+			return Ok(Object::String(content).into());
 		}
 		let Some((_, ch)) = self
 			.0
@@ -142,26 +150,31 @@ impl NativeTrait for StringObj {
 			return ErrCode::IndexOutOfBounds.into();
 		};
 		let content = StringObj::from(ch);
-		return Ok(content.inject(ctx));
+		return Ok(Object::String(content).into());
 	}
-	fn lang_add(&self, value: Value, ctx: &mut StackVM) -> NativeFuncResult {
+	fn lang_add(&self, value: Value, ctx: &StackVM) -> OperatorResult {
 		let content = Self::from_value(value, ctx)?;
 		let left = self.0.to_string();
 		let joined = left + &content.0;
 		let res = Self::from(joined);
-		Ok(res.inject(ctx))
+		Ok(Object::String(res).into())
+	}
+	fn lang_eq(&self, value: Value, ctx: &StackVM) -> OperatorResult {
+		let Value::ObjectRef(ref_id) = value else {
+			return Ok(Value::Bool(false).into());
+		};
+		let Some(object) = ctx.get_object(ref_id) else {
+			return ErrCode::InvalidObjectRef(ref_id).into();
+		};
+		Ok(Value::Bool(matches!(object, Object::String(other) if self.0 == other.0)).into())
 	}
 	fn lang_index_mut(
 		&mut self,
 		_key: Value,
 		_value: Value,
-		_ctx: &mut StackVM,
-	) -> NativeFuncResult<()> {
-		ErrCode::UnsupportedOperation {
-			op: "x[y] = z".to_string(),
-			target: Type::Custom(self.get_typename().to_owned()),
-		}
-		.into()
+		_ctx: &StackVM,
+	) -> NativeFuncResult<Option<WholeValue>> {
+		todo!()
 	}
 
 	fn lang_repr(&self) -> String {

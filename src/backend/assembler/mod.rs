@@ -10,7 +10,7 @@ pub struct Assembler {
 	ops: Vec<OpCode>,
 	op_arguments: Vec<u64>,
 	const_pool: Vec<Value>,
-
+	object_pool: Vec<Object>,
 	index_map: Vec<Option<usize>>,
 }
 
@@ -28,15 +28,13 @@ impl Assembler {
 			const_pool: vec![],
 			op_arguments: vec![],
 			index_map: vec![],
+			object_pool: vec![],
 		}
 	}
 	pub fn assemble<'a>(ir: Ir<'a>) -> ByteCode<'a> {
 		let mut assembler = Self {
-			label_map: HashMap::new(),
 			ops: Vec::with_capacity(ir.ops.len()),
-			const_pool: vec![],
-			op_arguments: vec![],
-			index_map: vec![],
+			..Default::default()
 		};
 
 		assembler.assemble_proc(ir)
@@ -63,6 +61,7 @@ impl Assembler {
 			ops: std::mem::take(&mut self.ops).into_boxed_slice(),
 			op_args: std::mem::take(&mut self.op_arguments).into_boxed_slice(),
 			const_pool: std::mem::take(&mut self.const_pool).into_boxed_slice(),
+			object_pool: std::mem::take(&mut self.object_pool).into_boxed_slice(),
 			span_map,
 			global_count: ir.global_count,
 			local_count: ir.local_count,
@@ -227,13 +226,18 @@ impl Assembler {
 	fn push_symbol(&mut self, symbol: SymbolId) {
 		self.op_arguments.push(symbol.0.get() as u64);
 	}
-	fn literal_to_value(&self, literal: IrLiteral) -> Value {
+	fn literal_to_value(&mut self, literal: IrLiteral) -> Value {
 		match literal {
 			IrLiteral::Null => Value::Null,
 			IrLiteral::Int(v) => Value::Int(v),
 			IrLiteral::Float(v) => Value::Float(v),
 			IrLiteral::Bool(v) => Value::Bool(v),
-			IrLiteral::String(v) => Value::String(v),
+			IrLiteral::String(v) => {
+				let obj = Object::String(StringObj::from(v));
+				let obj_ref = Value::ObjectRef(self.object_pool.len());
+				self.object_pool.push(obj);
+				obj_ref
+			}
 			IrLiteral::Function(func) => {
 				let address = self.get_label_address(&func.address);
 				Value::Function {

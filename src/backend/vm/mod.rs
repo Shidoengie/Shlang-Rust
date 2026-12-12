@@ -137,6 +137,17 @@ impl ObjectHeap {
 		self.items.get_mut(id).map(|m_object| &mut m_object.obj)
 	}
 }
+impl From<Box<[Object]>> for ObjectHeap {
+	fn from(value: Box<[Object]>) -> Self {
+		let objects = value
+			.into_iter()
+			.enumerate()
+			.map(|(id, obj)| (id, ManagedObject { obj, refcount: 1 }));
+		Self {
+			items: Slab::from_iter(objects),
+		}
+	}
+}
 impl Index<usize> for ObjectHeap {
 	type Output = Object;
 	fn index(&self, index: usize) -> &Self::Output {
@@ -171,14 +182,13 @@ impl<'a> StackVM<'a> {
 		let mut vm = Self {
 			ip: 0,
 			arg_cursor: 0,
-			objects: ObjectHeap::new(),
+			objects: ObjectHeap::from(bytecode.object_pool),
 			is_finished: false,
 			call_stack: CallStack::new(),
 			values: vec![],
 			value_map: vec![],
 			proc: bytecode.ops,
 			op_args: bytecode.op_args,
-
 			globals: new_globals.into_boxed_slice(),
 			const_pool: bytecode.const_pool,
 			_symbol_pool: bytecode.symbol_pool,

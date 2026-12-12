@@ -19,6 +19,7 @@ pub struct ByteCode<'a> {
 	pub local_count: u16,
 	pub globals: Box<[Value]>,
 	pub const_pool: Box<[Value]>,
+	pub object_pool: Box<[Object]>,
 	pub symbol_pool: SymbolArray<'a>,
 }
 
@@ -33,6 +34,7 @@ impl Debug for ByteCode<'_> {
 			.field("globals", &self.globals)
 			.field("const_pool", &self.const_pool)
 			.field("symbol_pool", &self.symbol_pool)
+			.field("object_pool", &self.object_pool)
 			.finish()?;
 		write!(f, " = ")?;
 		compact_iter_debug(f, self.ops.iter())

@@ -1,0 +1,66 @@
+---
+source: src/backend/assembler/tests.rs
+description: "Test: class_with_default_static_properties\n──────────────────────────────────────────────────────────────────────────────────\nclass Foo {static a = 10;}"
+expression: source
+info: assembler
+---
+ByteCode {
+    file_id: FileId(0),
+    op_args: [
+        0,
+        1,
+        5,
+        4,
+    ],
+    span_map: SpanMap {
+        1..2 = Span[22,24],
+        1..3 = Span[22,24],
+    },
+    global_count: 5,
+    local_count: 0,
+    globals: [],
+    const_pool: [
+        ObjectRef(
+            0,
+        ),
+        Int(
+            10,
+        ),
+    ],
+    symbol_pool: SymbolArray {
+        0: "input",
+        1: "println",
+        2: "str_len",
+        3: "parse_str",
+        4: "Foo",
+        5: "a",
+    },
+    object_pool: [
+        Class(
+            Class {
+                name: Some(
+                    SymbolId(4),
+                ),
+                static_fields: {
+                    SymbolId(5): Field {
+                        value: Property(
+                            Undefined,
+                        ),
+                        metadata: FieldData(
+                            2,
+                        ),
+                    },
+                },
+                instance_fields: {},
+                ctor_adress: 5,
+            },
+        ),
+    ],
+} = {
+    LoadConst(0), // ObjectRef(0)
+    LoadConst(1), // Int(10)
+    RefSetProperty(5),
+    StoreGlobal(4),
+    Exit,
+    Ret,
+}

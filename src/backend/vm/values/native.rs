@@ -81,6 +81,21 @@ pub enum WholeValue {
 	Object(Object),
 	Value(Value),
 }
+
+#[derive(Debug)]
+pub enum NativeValue<'a> {
+	Value(Value),
+	Object(usize, &'a Object),
+}
+impl NativeValue<'_> {
+	pub fn into_value(self) -> Value {
+		match self {
+			Self::Value(value) => value,
+			Self::Object(id, _) => Value::ObjectRef(id),
+		}
+	}
+}
+
 impl WholeValue {
 	pub fn to_value(self, vm: &mut StackVM) -> Value {
 		match self {
@@ -114,8 +129,7 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 	fn lang_index_mut(
 		&mut self,
 		_key: Value,
-		_value: Value,
-		_ctx: &StackVM,
+		_value: NativeValue<'_>,
 	) -> NativeFuncResult<Option<WholeValue>> {
 		ErrCode::UnsupportedOperation {
 			op: "x[y] = z".to_string(),

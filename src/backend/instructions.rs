@@ -6,7 +6,7 @@ use crate::{
 };
 
 use serde::{Deserialize, Serialize};
-use std::fmt::{Debug, Display};
+use std::fmt::{Debug, Display, Write};
 
 #[derive(Deserialize, Serialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
@@ -37,7 +37,25 @@ impl Debug for ByteCode<'_> {
 			.field("object_pool", &self.object_pool)
 			.finish()?;
 		write!(f, " = ")?;
-		compact_iter_debug(f, self.ops.iter())
+		let mut arg_cursor = 0usize;
+		f.write_str("{\n")?;
+		for op in self.ops.iter() {
+			write!(f, "    {op:?}")?;
+			if !op.has_arguments() {
+				f.write_str(",\n")?;
+				continue;
+			}
+			let arg = self.op_args[arg_cursor];
+			write!(f, "({arg}),")?;
+			if *op == OpCode::LoadConst {
+				let value = &self.const_pool[arg_cursor];
+				write!(f, " // {value:?}")?;
+			}
+
+			arg_cursor += 1;
+			f.write_str("\n")?;
+		}
+		f.write_str("}")
 	}
 }
 
@@ -57,7 +75,7 @@ impl Display for ByteCode<'_> {
 #[repr(u8)]
 pub enum OpCode {
 	NoOp = 0,
-	Push,
+	LoadConst,
 	SwapWith,
 	LoadLocal,
 	StoreLocal,
@@ -112,7 +130,27 @@ pub enum OpCode {
 	CallMethod3,
 	CallMethod4,
 }
-
+impl OpCode {
+	pub fn has_arguments(&self) -> bool {
+		matches!(
+			self,
+			Self::LoadConst
+				| Self::SwapWith
+				| Self::LoadLocal
+				| Self::StoreLocal
+				| Self::LoadGlobal
+				| Self::StoreGlobal
+				| Self::Goto | Self::Branch
+				| Self::NotBranch
+				| Self::CallN
+				| Self::MakeList
+				| Self::SetProperty
+				| Self::RefSetProperty
+				| Self::GetProperty
+				| Self::CallMethodN
+		)
+	}
+}
 impl Display for OpCode {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		let mut string_repr = format!("{self:?}");

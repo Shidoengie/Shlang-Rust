@@ -1,0 +1,66 @@
+---
+source: src/backend/assembler/tests.rs
+description: "Test: class_literal_with_mixed_properties\n──────────────────────────────────────────────────────────────────────────────────\nclass Foo { let a; static b; }"
+expression: source
+info: assembler
+---
+ByteCode {
+    file_id: FileId(0),
+    op_args: [
+        0,
+        4,
+    ],
+    span_map: SpanMap {},
+    global_count: 5,
+    local_count: 0,
+    globals: [],
+    const_pool: [
+        ObjectRef(
+            0,
+        ),
+    ],
+    symbol_pool: SymbolArray {
+        0: "input",
+        1: "println",
+        2: "str_len",
+        3: "parse_str",
+        4: "Foo",
+        5: "a",
+        6: "b",
+    },
+    object_pool: [
+        Class(
+            Class {
+                name: Some(
+                    SymbolId(4),
+                ),
+                static_fields: {
+                    SymbolId(6): Field {
+                        value: Property(
+                            Undefined,
+                        ),
+                        metadata: FieldData(
+                            2,
+                        ),
+                    },
+                },
+                instance_fields: {
+                    SymbolId(5): Field {
+                        value: Property(
+                            Undefined,
+                        ),
+                        metadata: FieldData(
+                            2,
+                        ),
+                    },
+                },
+                ctor_adress: 3,
+            },
+        ),
+    ],
+} = {
+    LoadConst(0), // ObjectRef(0)
+    StoreGlobal(4),
+    Exit,
+    Ret,
+}

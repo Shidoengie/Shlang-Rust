@@ -1,10 +1,12 @@
+#[cfg(test)]
+mod tests;
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
 use crate::frontend::ir::instructions::IrNode;
 use crate::frontend::ir::{codegen::Ir, instructions::IrLiteral};
+use crate::hashmap;
 use crate::symbols::SymbolId;
 use std::collections::HashMap;
-
 pub struct Assembler {
 	label_map: HashMap<String, usize>,
 	ops: Vec<OpCode>,
@@ -109,7 +111,7 @@ impl Assembler {
 			IrNode::NoOp => OpCode::NoOp,
 			IrNode::Label(_) => unreachable!("This function should always be called after  "),
 			IrNode::Push(lit) => {
-				self.push_opcode(OpCode::Push);
+				self.push_opcode(OpCode::LoadConst);
 				self.push_literal(lit);
 				return;
 			}
@@ -244,6 +246,43 @@ impl Assembler {
 					address,
 					data: FuncData::new(func.local_count, func.param_count),
 				}
+			}
+			IrLiteral::Class(class) => {
+				let mut res = Class {
+					name: class.name.map(|name| *name),
+					ctor_adress: self.get_label_address(&class.ctor_address),
+					instance_fields: hashmap![],
+					static_fields: hashmap![],
+				};
+				for (key, field) in class.fields {
+					let prop = Field {
+						value: FieldKind::Property(Value::Undefined),
+						metadata: FieldData::new(field.private, field.readonly),
+					};
+					if key.is_static {
+						res.static_fields.insert(key.id, prop);
+					} else {
+						res.instance_fields.insert(key.id, prop);
+					}
+				}
+				for (key, method) in class.methods {
+					let proto = Function {
+						address: self.get_label_address(&method.address),
+						data: FuncData::new(method.local_count, method.param_count),
+					};
+					let prop = Field {
+						value: FieldKind::Method(proto),
+						metadata: FieldData::new(method.private, true),
+					};
+					if key.is_static {
+						res.static_fields.insert(key.id, prop);
+					} else {
+						res.instance_fields.insert(key.id, prop);
+					}
+				}
+				let obj = Value::ObjectRef(self.object_pool.len());
+				self.object_pool.push(res.into());
+				return obj;
 			}
 			_ => todo!(),
 		}

@@ -8,8 +8,9 @@ mod objects;
 use crate::{
 	backend::vm::error::{ErrCode, Type},
 	collections::sorted_debug_map,
-	symbols::{FieldKey, SymbolId},
+	symbols::SymbolId,
 };
+use derive_more::From;
 pub use native::*;
 pub use objects::*;
 
@@ -90,26 +91,37 @@ impl FuncData {
 		(self.0 & u8::MAX as u32) as u8
 	}
 }
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Class {
 	pub name: Option<SymbolId>,
-	#[serde(with = "crate::symbols::field_key_map")]
-	pub fields: HashMap<FieldKey, Field>,
+	pub static_fields: HashMap<SymbolId, Field>,
+	pub instance_fields: HashMap<SymbolId, Field>,
 	pub ctor_adress: usize,
 }
 impl fmt::Debug for Class {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.debug_struct("Class")
 			.field("name", &self.name)
-			.field("fields", &sorted_debug_map(&self.fields))
+			.field("static_fields", &sorted_debug_map(&self.static_fields))
+			.field("instance_fields", &self.instance_fields)
+			.field("ctor_adress", &self.ctor_adress)
 			.finish()
 	}
 }
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Field {
-	pub value: Value,
+	pub value: FieldKind,
 	pub metadata: FieldData,
 }
+/// This is temporary and will get replaced with a vtable
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub enum FieldKind {
+	Property(Value),
+	Method(Function),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 pub struct FieldData(u8);
 impl FieldData {
@@ -148,13 +160,16 @@ impl fmt::Debug for Instance {
 	}
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, From)]
 pub enum Object {
 	#[serde(skip)]
+	#[from(ignore)]
 	Native(Box<dyn NativeTrait>),
 	Instance(Instance),
 	Class(Class),
+	#[from(ignore)]
 	List(ListObject),
+	#[from(ignore)]
 	String(StringObj),
 }
 #[cfg(test)]

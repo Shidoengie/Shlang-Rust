@@ -38,10 +38,9 @@ impl NativeTrait for ListObject {
 	fn lang_index_mut(
 		&mut self,
 		key: Value,
-		value: Value,
-		_ctx: &StackVM,
+		value: NativeValue<'_>,
 	) -> NativeFuncResult<Option<WholeValue>> {
-		self.set_index(key, value)?;
+		self.set_index(key, value.into_value())?;
 		Ok(None)
 	}
 	fn lang_index(&self, key: Value, _ctx: &StackVM) -> OperatorResult {
@@ -171,8 +170,7 @@ impl NativeTrait for StringObj {
 	fn lang_index_mut(
 		&mut self,
 		_key: Value,
-		_value: Value,
-		_ctx: &StackVM,
+		_value: NativeValue<'_>,
 	) -> NativeFuncResult<Option<WholeValue>> {
 		todo!()
 	}

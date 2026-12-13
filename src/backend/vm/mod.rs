@@ -7,6 +7,7 @@ pub mod values;
 use rayon::{iter::ParallelIterator, str::ParallelString};
 use slab::Slab;
 use std::{
+	collections::HashMap,
 	mem,
 	ops::{Deref, Index},
 };
@@ -319,7 +320,7 @@ impl<'a> StackVM<'a> {
 				self.inc_ip();
 				Ok(())
 			}
-			OpCode::Push => {
+			OpCode::LoadConst => {
 				let args = self.get_index()?;
 				self.push_const(args);
 				self.inc_ip();
@@ -653,19 +654,54 @@ impl<'a> StackVM<'a> {
 	}
 
 	fn exec_eq(&mut self) -> Result {
-		let (lhs, rhs) = self.pop_pair()?;
-		let result = match (&lhs, &rhs) {
-			(left, right) if mem::discriminant(left) != mem::discriminant(right) => false,
-			(Value::Int(l), Value::Int(r)) => l == r,
-			(Value::Float(l), Value::Float(r)) => l == r,
-			(Value::Bool(l), Value::Bool(r)) => l == r,
-			(Value::String(l), Value::String(r)) => l == r,
-			(Value::Null, Value::Null) => true,
-			_ => unreachable!(),
+		let (lhs, rhs) = self.pop_pair_raw()?;
+		let result = match (lhs.value, rhs.value) {
+			(Value::ObjectRef(id), right) => self.exec_object_eq(id, right, lhs.origin)?,
+			(Value::Int(left), Value::Int(right)) => left == right,
+			(Value::Float(left), Value::Float(right)) => left == right,
+			(Value::Bool(left), Value::Bool(right)) => left == right,
+			(Value::Null, Value::Null) | (Value::Undefined, Value::Undefined) => true,
+			_ => false,
 		};
 		self.push(Value::Bool(result));
 		self.inc_ip();
 		Ok(())
+	}
+
+	fn exec_object_eq(&self, id: usize, right: Value, origin: usize) -> Result<bool> {
+		let object = self.expect_object(id, origin)?;
+		let result = match object {
+			Object::Native(native) => native.lang_eq(right, self),
+			Object::String(string) => string.lang_eq(right, self),
+			object => {
+				return Ok(
+					matches!(right, Value::ObjectRef(other_id) if other_id == id)
+						&& matches!(
+							object,
+							Object::List(_) | Object::Class(_) | Object::Instance(_)
+						),
+				);
+			}
+		}
+		.map_err(|err| VmErr::new(self.ip, err))?;
+		let result = match result {
+			WholeValue::Value(value) => value,
+			WholeValue::Object(object) => {
+				return Err(ErrCode::InvalidType {
+					expected: Type::Bool,
+					got: object.into(),
+				}
+				.into_vmerr(self.ip));
+			}
+		};
+		let Value::Bool(result) = result else {
+			return Err(ErrCode::InvalidType {
+				expected: Type::Bool,
+				got: result.into(),
+			}
+			.into_vmerr(self.ip));
+		};
+		Ok(result)
 	}
 
 	fn exec_not_eq(&mut self) -> Result {
@@ -810,27 +846,20 @@ impl<'a> StackVM<'a> {
 		let Value::ObjectRef(refid) = refid.value else {
 			return self.type_error(Type::ObjectRef, refid);
 		};
-		let Some(obj) = self.objects.get(refid) else {
-			return Err(ErrCode::InvalidObjectRef(refid).into_vmerr(self.ip));
+		let result = {
+			let Some(obj) = self.objects.get(refid) else {
+				return Err(ErrCode::InvalidObjectRef(refid).into_vmerr(self.ip));
+			};
+			match obj {
+				Object::String(string) => string.lang_index(index.value, self),
+				Object::Native(native) => native.lang_index(index.value, self),
+				_ => todo!(),
+			}
+			.map_err(|err| VmErr::new(index.origin, err))?
 		};
-		match obj {
-			Object::String(list) => {
-				let res = list
-					.lang_index(index.value, &self)
-					.map_err(|err| VmErr::new(index.origin, err))?;
-				self.push(res);
-				Ok(())
-			}
-			Object::Native(list) => {
-				let res = list
-					.lang_index(index.value, &self)
-					.map_err(|err| VmErr::new(index.origin, err))?;
-				self.push(res);
-
-				Ok(())
-			}
-			_ => todo!(),
-		}
+		let value = result.to_value(self);
+		self.push(value);
+		Ok(())
 	}
 
 	fn exec_index_mut(&mut self) -> Result {
@@ -840,21 +869,57 @@ impl<'a> StackVM<'a> {
 		let Value::ObjectRef(id) = target.value else {
 			return self.type_error(Type::ObjectRef, target);
 		};
-		let Some(obj) = self.objects.get_mut(id) else {
-			return Err(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip));
-		};
-		match obj {
-			Object::Native(list) => {
-				list.lang_index_mut(index, value, self)
-					.map_err(|err| VmErr::new(self.ip, err))?;
-				Ok(())
+		let result = match value {
+			Value::ObjectRef(value_id) if value_id != id => {
+				if !self.objects.items.contains(id) {
+					return Err(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip));
+				}
+				if !self.objects.items.contains(value_id) {
+					return Err(ErrCode::InvalidObjectRef(value_id).into_vmerr(self.ip));
+				}
+				let [target, value] = self
+					.objects
+					.items
+					.get_disjoint_mut([id, value_id])
+					.map_err(|_| ErrCode::InvalidObjectRef(value_id).into_vmerr(self.ip))?;
+				call_lang_index_mut(
+					&mut target.obj,
+					index,
+					NativeValue::Object(value_id, &value.obj),
+				)
 			}
-			_ => todo!(),
-		}
+			value => {
+				let Some(target) = self.objects.get_mut(id) else {
+					return Err(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip));
+				};
+				call_lang_index_mut(target, index, NativeValue::Value(value))
+			}
+		};
+		let _result = result.map_err(|err| VmErr::new(self.ip, err))?;
+		Ok(())
 	}
 }
+
+fn call_lang_index_mut(
+	object: &mut Object,
+	index: Value,
+	value: NativeValue<'_>,
+) -> NativeFuncResult<Option<WholeValue>> {
+	match object {
+		Object::Native(native) => native.lang_index_mut(index, value),
+		Object::List(list) => list.lang_index_mut(index, value),
+		Object::String(string) => string.lang_index_mut(index, value),
+		object => ErrCode::UnsupportedOperation {
+			op: "x[y] = z".to_string(),
+			target: (&*object).into(),
+		}
+		.into(),
+	}
+}
+
 impl<'a> StackVM<'a> {
 	fn exec_new_instance(&mut self) -> Result {
+		//step 1 get class
 		let target = self.pop_raw()?;
 		let Value::ObjectRef(ref_id) = target.value else {
 			return self.type_error(Type::ObjectRef, target);
@@ -867,7 +932,20 @@ impl<'a> StackVM<'a> {
 			}
 			.into_vmerr(target.origin));
 		};
-		todo!();
+		let ctor_adress = class.ctor_adress;
+		//step 2 make instance
+		let instance = Instance {
+			name: class.name,
+			fields: class.instance_fields.clone(),
+		};
+		let refid = self.objects.add(instance.into());
+
+		//step 3 call ctor
+		let mut ctor_frame = Frame::new(ctor_adress, FuncData::new(1, 1), self.ip);
+		ctor_frame.set(0, refid);
+		self.push_frame(ctor_frame)?;
+		self.ip = ctor_adress;
+		self.load_local(0)?;
 		Ok(())
 	}
 }

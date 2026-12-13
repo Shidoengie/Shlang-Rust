@@ -1,0 +1,46 @@
+---
+source: src/backend/assembler/tests.rs
+description: "Test: empty_class\n──────────────────────────────────────────────────────────────────────────────────\nclass Foo {}"
+expression: source
+info: assembler
+---
+ByteCode {
+    file_id: FileId(0),
+    op_args: [
+        0,
+        4,
+    ],
+    span_map: SpanMap {},
+    global_count: 5,
+    local_count: 0,
+    globals: [],
+    const_pool: [
+        ObjectRef(
+            0,
+        ),
+    ],
+    symbol_pool: SymbolArray {
+        0: "input",
+        1: "println",
+        2: "str_len",
+        3: "parse_str",
+        4: "Foo",
+    },
+    object_pool: [
+        Class(
+            Class {
+                name: Some(
+                    SymbolId(4),
+                ),
+                static_fields: {},
+                instance_fields: {},
+                ctor_adress: 3,
+            },
+        ),
+    ],
+} = {
+    LoadConst(0), // ObjectRef(0)
+    StoreGlobal(4),
+    Exit,
+    Ret,
+}

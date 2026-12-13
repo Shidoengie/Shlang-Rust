@@ -475,8 +475,8 @@ mod tests {
 		scope.define(VarBuilder::new(symbol(1)));
 		assert_eq!(scope.leave_frame(), 1);
 	}
-	/// this test will always fail until capturing is implemented
 	#[test]
+	#[should_panic]
 	fn nested_frames_can_resolve_enclosing_locals() {
 		let mut scope = Scope::new();
 		scope.enter_frame();

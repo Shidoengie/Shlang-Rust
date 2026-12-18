@@ -3,36 +3,16 @@ use std::{
 	ops::Index,
 };
 
-use nonmax::NonMaxU32;
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+use serde::{Deserialize, Serialize};
 
-use crate::collections::{Spanned, indexset::IndexSet};
+use crate::collections::{NonMaxU32, Spanned, indexset::IndexSet};
 pub type Symbol = Spanned<SymbolId>;
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SymbolId(pub(crate) NonMaxU32);
 
-impl Serialize for SymbolId {
-	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-	where
-		S: Serializer,
-	{
-		serializer.serialize_u32(self.0.get())
-	}
-}
 impl Display for SymbolId {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		write!(f, "sym#{}", self.0)
-	}
-}
-impl<'de> Deserialize<'de> for SymbolId {
-	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-	where
-		D: Deserializer<'de>,
-	{
-		let id = u32::deserialize(deserializer)?;
-		NonMaxU32::new(id)
-			.map(Self)
-			.ok_or_else(|| D::Error::custom("symbol id cannot be u32::MAX"))
 	}
 }
 
@@ -44,6 +24,10 @@ impl SymbolId {
 	pub unsafe fn new_unchecked(inp: u32) -> Self {
 		SymbolId(unsafe { NonMaxU32::new_unchecked(inp) })
 	}
+	pub fn new(inp: u32) -> Option<Self> {
+		let id = NonMaxU32::new(inp)?;
+		Some(Self(id))
+	}
 }
 impl fmt::Debug for SymbolId {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -54,6 +38,7 @@ impl fmt::Debug for SymbolId {
 		}
 	}
 }
+
 #[derive(Default, Clone, Deserialize, Serialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct SymbolArray<'a> {

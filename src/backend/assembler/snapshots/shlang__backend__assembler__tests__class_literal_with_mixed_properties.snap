@@ -34,8 +34,11 @@ ByteCode {
                 name: Some(
                     SymbolId(4),
                 ),
-                static_fields: {
-                    SymbolId(6): Field {
+                fields: {
+                    FieldKey {
+                        id: SymbolId(5),
+                        is_static: false,
+                    }: Field {
                         value: Property(
                             Undefined,
                         ),
@@ -43,9 +46,10 @@ ByteCode {
                             2,
                         ),
                     },
-                },
-                instance_fields: {
-                    SymbolId(5): Field {
+                    FieldKey {
+                        id: SymbolId(6),
+                        is_static: true,
+                    }: Field {
                         value: Property(
                             Undefined,
                         ),

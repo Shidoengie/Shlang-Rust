@@ -1,33 +1,38 @@
 use std::ops::{Index, IndexMut};
 
-use crate::backend::vm::values::FuncData;
+use crate::{backend::vm::values::FuncData, collections::NonMaxU32};
 
-use super::values::{Function, Value};
+use super::values::Value;
 #[derive(Debug)]
 pub struct Frame {
+	pub parent_class: Option<NonMaxU32>,
 	pub address: usize,
-	pub func_data: FuncData,
 	pub ret_address: usize,
 	pub locals: Box<[Value]>,
 }
-#[allow(unused)]
 impl Frame {
-	pub fn new(address: usize, func_data: FuncData, ret_address: usize) -> Self {
-		let local_count: usize = func_data.get_local_count().into();
+	pub fn new(address: usize, local_count: u16, ret_address: usize) -> Self {
 		Self {
+			parent_class: None,
 			address,
-			func_data,
 			ret_address,
-			locals: vec![Value::Undefined; local_count].into_boxed_slice(),
+			locals: vec![Value::Undefined; local_count as usize].into_boxed_slice(),
 		}
 	}
 	pub fn new_toplevel(local_count: u16) -> Self {
-		let func_data = FuncData::new(local_count, 0);
 		Self {
+			parent_class: None,
 			address: 0,
-			func_data,
 			ret_address: 0,
 			locals: vec![Value::Undefined; local_count as usize].into_boxed_slice(),
+		}
+	}
+	pub fn new_instance_frame(address: usize, parent_class: NonMaxU32, ret_address: usize) -> Self {
+		Self {
+			parent_class: Some(parent_class),
+			address: 0,
+			ret_address: 0,
+			locals: vec![Value::Undefined; 1usize].into_boxed_slice(),
 		}
 	}
 	/// Gets a local variable from a given index

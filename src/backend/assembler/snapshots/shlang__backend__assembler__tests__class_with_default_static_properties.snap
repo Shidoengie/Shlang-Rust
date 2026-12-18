@@ -41,8 +41,11 @@ ByteCode {
                 name: Some(
                     SymbolId(4),
                 ),
-                static_fields: {
-                    SymbolId(5): Field {
+                fields: {
+                    FieldKey {
+                        id: SymbolId(5),
+                        is_static: true,
+                    }: Field {
                         value: Property(
                             Undefined,
                         ),
@@ -51,7 +54,6 @@ ByteCode {
                         ),
                     },
                 },
-                instance_fields: {},
                 ctor_adress: 5,
             },
         ),
@@ -59,7 +61,7 @@ ByteCode {
 } = {
     LoadConst(0), // ObjectRef(0)
     LoadConst(1), // Int(10)
-    RefSetProperty(5),
+    RefSetProperty(5), // a
     StoreGlobal(4),
     Exit,
     Ret,

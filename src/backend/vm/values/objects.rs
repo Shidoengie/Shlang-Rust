@@ -1,4 +1,5 @@
 use rayon::{iter::ParallelIterator as _, str::ParallelString};
+use std::cmp::Ordering;
 
 use crate::backend::vm::{
 	StackVM,
@@ -158,14 +159,36 @@ impl NativeTrait for StringObj {
 		let res = Self::from(joined);
 		Ok(Object::String(res).into())
 	}
-	fn lang_eq(&self, value: Value, ctx: &StackVM) -> OperatorResult {
+	fn lang_eq(&self, value: Value, ctx: &StackVM) -> NativeFuncResult<bool> {
 		let Value::ObjectRef(ref_id) = value else {
-			return Ok(Value::Bool(false).into());
+			return Ok(false);
 		};
 		let Some(object) = ctx.get_object(ref_id) else {
 			return ErrCode::InvalidObjectRef(ref_id).into();
 		};
-		Ok(Value::Bool(matches!(object, Object::String(other) if self.0 == other.0)).into())
+		Ok(matches!(object, Object::String(other) if self.0 == other.0))
+	}
+	fn lang_ord(&self, value: Value, ctx: &StackVM) -> NativeFuncResult<Ordering> {
+		let right = match value {
+			Value::ObjectRef(ref_id) => {
+				let Some(Object::String(right)) = ctx.get_object(ref_id) else {
+					return ErrCode::InvalidType {
+						expected: Type::String,
+						got: value.into(),
+					}
+					.into();
+				};
+				right
+			}
+			value => {
+				return ErrCode::InvalidType {
+					expected: Type::String,
+					got: value.into(),
+				}
+				.into();
+			}
+		};
+		Ok(self.0.cmp(&right.0))
 	}
 	fn lang_index_mut(
 		&mut self,

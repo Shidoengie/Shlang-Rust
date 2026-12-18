@@ -1,7 +1,7 @@
 use std::{fmt::Debug, ops::Index};
 
 use ariadne::{Cache, Source};
-use nonmax::NonMaxU32;
+use super::NonMaxU32;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

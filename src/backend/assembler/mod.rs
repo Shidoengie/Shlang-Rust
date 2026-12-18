@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod tests;
+use crate::collections::NonMaxU32;
+
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
 use crate::frontend::ir::instructions::IrNode;
@@ -249,21 +251,18 @@ impl Assembler {
 			}
 			IrLiteral::Class(class) => {
 				let mut res = Class {
+					type_id: class.type_id,
 					name: class.name.map(|name| *name),
 					ctor_adress: self.get_label_address(&class.ctor_address),
-					instance_fields: hashmap![],
-					static_fields: hashmap![],
+					fields: hashmap![],
 				};
+
 				for (key, field) in class.fields {
 					let prop = Field {
 						value: FieldKind::Property(Value::Undefined),
 						metadata: FieldData::new(field.private, field.readonly),
 					};
-					if key.is_static {
-						res.static_fields.insert(key.id, prop);
-					} else {
-						res.instance_fields.insert(key.id, prop);
-					}
+					res.fields.insert(key, prop);
 				}
 				for (key, method) in class.methods {
 					let proto = Function {
@@ -274,11 +273,7 @@ impl Assembler {
 						value: FieldKind::Method(proto),
 						metadata: FieldData::new(method.private, true),
 					};
-					if key.is_static {
-						res.static_fields.insert(key.id, prop);
-					} else {
-						res.instance_fields.insert(key.id, prop);
-					}
+					res.fields.insert(key, prop);
 				}
 				let obj = Value::ObjectRef(self.object_pool.len());
 				self.object_pool.push(res.into());

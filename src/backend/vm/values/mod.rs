@@ -1,5 +1,6 @@
 use std::{
 	any::Any,
+	cmp::Ordering,
 	collections::HashMap,
 	fmt::{self, Write},
 };
@@ -7,8 +8,8 @@ mod native;
 mod objects;
 use crate::{
 	backend::vm::error::{ErrCode, Type},
-	collections::sorted_debug_map,
-	symbols::SymbolId,
+	collections::{NonMaxU32, sorted_debug_map},
+	symbols::{FieldKey, SymbolId},
 };
 use derive_more::From;
 pub use native::*;
@@ -16,7 +17,7 @@ pub use objects::*;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
 pub enum Value {
 	#[default]
 	Undefined,
@@ -61,7 +62,151 @@ impl fmt::Display for Value {
 		}
 	}
 }
+impl NativeTrait for i64 {
+	fn lang_add(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Int(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Int,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Int(*self + right).into())
+	}
+	fn lang_sub(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Int(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Int,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Int(*self - right).into())
+	}
+	fn lang_mult(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Int(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Int,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Int(*self * right).into())
+	}
+	fn lang_div(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Int(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Int,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Int(*self / right).into())
+	}
+	fn lang_eq(&self, value: Value, _ctx: &super::StackVM) -> NativeFuncResult<bool> {
+		let Value::Int(right) = value else {
+			return Ok(false);
+		};
+		Ok(*self == right)
+	}
+	fn lang_ord(&self, value: Value, _ctx: &super::StackVM) -> NativeFuncResult<Ordering> {
+		let Value::Int(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Int,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(self.cmp(&right))
+	}
 
+	fn get_typename(&self) -> &'static str {
+		"int"
+	}
+	fn lang_repr(&self) -> String {
+		format!("{self}")
+	}
+}
+
+impl NativeTrait for f64 {
+	fn lang_add(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Float(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Float,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Float(*self + right).into())
+	}
+	fn lang_sub(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Float(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Float,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Float(*self - right).into())
+	}
+	fn lang_mult(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Float(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Float,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Float(*self * right).into())
+	}
+	fn lang_div(&self, value: Value, _ctx: &super::StackVM) -> OperatorResult {
+		let Value::Float(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Float,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(Value::Float(*self / right).into())
+	}
+	fn lang_eq(&self, value: Value, _ctx: &super::StackVM) -> NativeFuncResult<bool> {
+		let Value::Float(right) = value else {
+			return Ok(false);
+		};
+		Ok(*self == right)
+	}
+	fn lang_ord(&self, value: Value, _ctx: &super::StackVM) -> NativeFuncResult<Ordering> {
+		let Value::Float(right) = value else {
+			return ErrCode::InvalidType {
+				expected: Type::Float,
+				got: value.into(),
+			}
+			.into();
+		};
+		Ok(self.total_cmp(&right))
+	}
+	fn get_typename(&self) -> &'static str {
+		"float"
+	}
+	fn lang_repr(&self) -> String {
+		format!("{self}")
+	}
+}
+
+impl NativeTrait for bool {
+	fn lang_eq(&self, value: Value, _ctx: &super::StackVM) -> NativeFuncResult<bool> {
+		let Value::Bool(right) = value else {
+			return Ok(false);
+		};
+		Ok(*self == right)
+	}
+	fn get_typename(&self) -> &'static str {
+		"bool"
+	}
+	fn lang_repr(&self) -> String {
+		format!("{self}")
+	}
+}
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 pub struct Function {
 	pub address: usize,
@@ -94,17 +239,16 @@ impl FuncData {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Class {
+	pub type_id: NonMaxU32,
 	pub name: Option<SymbolId>,
-	pub static_fields: HashMap<SymbolId, Field>,
-	pub instance_fields: HashMap<SymbolId, Field>,
+	pub fields: HashMap<FieldKey, Field>,
 	pub ctor_adress: usize,
 }
 impl fmt::Debug for Class {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.debug_struct("Class")
 			.field("name", &self.name)
-			.field("static_fields", &sorted_debug_map(&self.static_fields))
-			.field("instance_fields", &self.instance_fields)
+			.field("fields", &sorted_debug_map(&self.fields))
 			.field("ctor_adress", &self.ctor_adress)
 			.finish()
 	}

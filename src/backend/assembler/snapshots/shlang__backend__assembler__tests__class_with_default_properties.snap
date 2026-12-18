@@ -1,0 +1,68 @@
+---
+source: src/backend/assembler/tests.rs
+description: "Test: class_with_default_properties\n──────────────────────────────────────────────────────────────────────────────────\nclass Foo {let a = 10;}"
+expression: source
+info: assembler
+---
+ByteCode {
+    file_id: FileId(0),
+    op_args: [
+        0,
+        4,
+        1,
+        5,
+    ],
+    span_map: SpanMap {
+        0..1 = Span[19,21],
+        3..5 = Span[10,23],
+    },
+    global_count: 5,
+    local_count: 0,
+    globals: [],
+    const_pool: [
+        ObjectRef(
+            0,
+        ),
+        Int(
+            10,
+        ),
+    ],
+    symbol_pool: SymbolArray {
+        0: "input",
+        1: "println",
+        2: "str_len",
+        3: "parse_str",
+        4: "Foo",
+        5: "a",
+    },
+    object_pool: [
+        Class(
+            Class {
+                name: Some(
+                    SymbolId(4),
+                ),
+                fields: {
+                    FieldKey {
+                        id: SymbolId(5),
+                        is_static: false,
+                    }: Field {
+                        value: Property(
+                            Undefined,
+                        ),
+                        metadata: FieldData(
+                            2,
+                        ),
+                    },
+                },
+                ctor_adress: 3,
+            },
+        ),
+    ],
+} = {
+    LoadConst(0), // ObjectRef(0)
+    StoreGlobal(4),
+    Exit,
+    LoadConst(1), // Int(10)
+    RefSetProperty(5), // a
+    Ret,
+}

@@ -1,5 +1,6 @@
 pub mod charvec;
 pub mod filestore;
+pub mod nonmax;
 pub mod spanmap;
 pub mod spans;
 
@@ -8,6 +9,7 @@ use std::{collections::HashMap, hash::Hash};
 
 pub use charvec::*;
 pub use filestore::*;
+pub use nonmax::NonMaxU32;
 pub use spanmap::*;
 pub use spans::{Span, Spanned};
 pub mod indexset;

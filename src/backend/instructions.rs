@@ -5,7 +5,8 @@ use crate::{
 	utils::compact_iter_debug,
 };
 
-use serde::{Deserialize, Serialize};
+use crate::collections::NonMaxU32;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::fmt::{Debug, Display, Write};
 
 #[derive(Deserialize, Serialize)]
@@ -47,9 +48,18 @@ impl Debug for ByteCode<'_> {
 			}
 			let arg = self.op_args[arg_cursor];
 			write!(f, "({arg}),")?;
-			if *op == OpCode::LoadConst {
-				let value = &self.const_pool[arg_cursor];
-				write!(f, " // {value:?}")?;
+			match *op {
+				OpCode::LoadConst => {
+					let value = &self.const_pool[arg as usize];
+					write!(f, " // {value:?}")?;
+				}
+				OpCode::RefSetProperty | OpCode::SetProperty | OpCode::GetProperty => {
+					let value = SymbolId::new(arg.try_into().expect("Invalid symbol id"))
+						.expect("Invalid symbol id");
+					let name = &self.symbol_pool[value];
+					write!(f, " // {name}")?;
+				}
+				_ => {}
 			}
 
 			arg_cursor += 1;
@@ -140,7 +150,8 @@ impl OpCode {
 				| Self::StoreLocal
 				| Self::LoadGlobal
 				| Self::StoreGlobal
-				| Self::Goto | Self::Branch
+				| Self::Goto
+				| Self::Branch
 				| Self::NotBranch
 				| Self::CallN
 				| Self::MakeList

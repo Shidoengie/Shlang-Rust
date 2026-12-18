@@ -1,6 +1,6 @@
-use derive_more::From;
 use crate::backend::vm::{StackVM, values::*};
-
+use derive_more::From;
+use std::cmp::Ordering;
 impl<T: NativeTrait> From<T> for Object {
 	fn from(value: T) -> Self {
 		Self::Native(Box::new(value))
@@ -21,6 +21,7 @@ impl std::fmt::Display for NativeFunctionError {
 impl std::error::Error for NativeFunctionError {}
 
 pub type NativeFuncResult<T = Value> = Result<T, NativeCallError>;
+type NFuncResult<T = Value> = NativeFuncResult<T>;
 pub enum CallError {
 	Unspecified(String),
 	Major(ErrCode),
@@ -110,7 +111,9 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 		name: &str,
 		data: Vec<Value>,
 		ctx: &StackVM,
-	) -> NativeFuncResult;
+	) -> NativeFuncResult {
+		return Err(NativeCallError::MethodNotFound);
+	}
 	#[allow(unused_variables)]
 	fn lang_get(&mut self, name: &str, ctx: &StackVM) -> Option<Value> {
 		None
@@ -119,7 +122,7 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 	fn get_typename(&self) -> &'static str {
 		std::any::type_name::<Self>()
 	}
-	fn lang_index(&self, _key: Value, _ctx: &StackVM) -> NativeFuncResult<WholeValue> {
+	fn lang_index(&self, key: Value, ctx: &StackVM) -> NativeFuncResult<WholeValue> {
 		ErrCode::UnsupportedOperation {
 			op: "[x]".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
@@ -128,8 +131,8 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 	}
 	fn lang_index_mut(
 		&mut self,
-		_key: Value,
-		_value: NativeValue<'_>,
+		key: Value,
+		value: NativeValue<'_>,
 	) -> NativeFuncResult<Option<WholeValue>> {
 		ErrCode::UnsupportedOperation {
 			op: "x[y] = z".to_string(),
@@ -137,37 +140,44 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 		}
 		.into()
 	}
-	fn lang_add(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
+	fn lang_add(&self, value: Value, ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x + y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_sub(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
+	fn lang_sub(&self, value: Value, ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x - y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_mult(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
+	fn lang_mult(&self, value: Value, ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x * y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_div(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
+	fn lang_div(&self, value: Value, ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x / y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_eq(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
+	fn lang_eq(&self, value: Value, ctx: &StackVM) -> NFuncResult<bool> {
 		ErrCode::UnsupportedOperation {
 			op: "x == y".to_string(),
+			target: Type::Custom(self.get_typename().to_owned()),
+		}
+		.into()
+	}
+	fn lang_ord(&self, value: Value, ctx: &StackVM) -> NFuncResult<Ordering> {
+		ErrCode::UnsupportedOperation {
+			op: "x > y; x < y; x <= y; x > y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
@@ -181,7 +191,7 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 }
 dyn_clone::clone_trait_object!(NativeTrait);
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct NativeFunction(u64);
 
 impl NativeFunction {

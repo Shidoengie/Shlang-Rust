@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt::Debug};
 
-use nonmax::NonMaxU32;
+use crate::collections::NonMaxU32;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -431,7 +431,7 @@ impl Scope {
 
 #[cfg(test)]
 mod tests {
-	use nonmax::NonMaxU32;
+	use crate::collections::NonMaxU32;
 
 	use super::*;
 

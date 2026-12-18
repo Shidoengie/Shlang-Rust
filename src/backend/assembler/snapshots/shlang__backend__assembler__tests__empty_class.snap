@@ -32,8 +32,7 @@ ByteCode {
                 name: Some(
                     SymbolId(4),
                 ),
-                static_fields: {},
-                instance_fields: {},
+                fields: {},
                 ctor_adress: 3,
             },
         ),

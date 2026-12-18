@@ -1,18 +1,10 @@
 mod builtins;
 mod error;
 mod frame;
+mod object_heap;
 #[cfg(test)]
 mod tests;
 pub mod values;
-use rayon::{iter::ParallelIterator, str::ParallelString};
-use slab::Slab;
-use std::{
-	collections::HashMap,
-	mem,
-	ops::{Deref, Index},
-};
-use values::*;
-
 use crate::{
 	backend::{
 		instructions::*,
@@ -22,17 +14,40 @@ use crate::{
 			frame::{CallStack, Frame},
 		},
 	},
-	symbols::SymbolArray,
+	collections::NonMaxU32,
+	symbols::{SymbolArray, SymbolId},
 };
+use object_heap::*;
+use std::{cmp::Ordering, collections::HashMap, mem, ops::Deref};
+use values::*;
+fn type_error<T, U: Into<Type>>(expected: Type, got: IndexOrigin<U>) -> Result<T> {
+	let origin = got.origin;
+	Err(ErrCode::InvalidType {
+		expected,
+		got: got.value.into(),
+	}
+	.into_vmerr(origin))
+}
 
+macro_rules! type_err {
+	($expected: expr, $got: expr $(,)?) => {
+		return type_error($expected, $got)
+	};
+	($expected: expr, $got: expr, $origin: expr $(,)?) => {
+		return type_error($expected, ($got, $origin).into())
+	};
+}
 macro_rules! impl_binary_op {
-    ($self:ident, $op:tt) => {{
-        let (lhs, rhs) = $self.pop_pair()?;
-        $self.typecheck_pair(&lhs, &rhs)?;
+    ($self:ident, $op:tt, $native_op:expr) => {{
+        let (lhs, rhs) = $self.pop_pair_raw()?;
+        $self.typecheck_pair(&lhs.value, &rhs.value)?;
         let result = match (lhs, rhs) {
-            (Value::Int(left), Value::Int(right)) => Value::Int(left $op right),
-            (Value::Float(left), Value::Float(right)) => Value::Float(left $op right),
-            (val, _) => return Err(ErrCode::UnsupportedOperation {
+            (IndexOrigin { value: Value::Int(left), .. }, IndexOrigin { value: Value::Int(right), .. }) => Value::Int(left $op right),
+            (IndexOrigin { value: Value::Float(left), .. }, IndexOrigin { value: Value::Float(right), .. }) => Value::Float(left $op right),
+            (IndexOrigin { value: Value::ObjectRef(id), origin }, right) => {
+                $self.exec_binary_object((id, origin).into(), right, $native_op)?.to_value($self)
+            },
+            (IndexOrigin { value: val, .. }, _) => return Err(ErrCode::UnsupportedOperation {
                 op: stringify!($op).to_string(),
                 target: val.into(),
             }.into_vmerr($self.ip)),
@@ -43,40 +58,6 @@ macro_rules! impl_binary_op {
     }};
 }
 
-/// Implements a comparison operation for Ints and Floats.
-macro_rules! impl_comparison_op {
-    ($self:ident, $op:tt) => {{
-        let (lhs, rhs) = $self.pop_pair()?;
-        $self.typecheck_pair(&lhs, &rhs)?;
-        let result = match (lhs, rhs) {
-            (Value::Int(left), Value::Int(right)) => Value::Bool(left $op right),
-            (Value::Float(left), Value::Float(right)) => Value::Bool(left $op right),
-            (val, _) => return Err(ErrCode::UnsupportedOperation {
-                op: stringify!($op).to_string(),
-                target: val.into(),
-            }.into_vmerr($self.ip)),
-        };
-        $self.push(result);
-        $self.inc_ip();
-        Ok(())
-    }};
-}
-
-/// Implements a logical operation for Bools.
-macro_rules! impl_logical_op {
-    ($self:ident, $op:tt) => {{
-        let (lhs, rhs) = $self.pop_pair()?;
-        let (Value::Bool(left), Value::Bool(right)) = (lhs.clone(), rhs.clone()) else {
-             return Err(ErrCode::InvalidType {
-                expected: Type::Bool,
-                got: if !matches!(lhs, Value::Bool(_)) { lhs.into() } else { rhs.into() },
-            }.into_vmerr($self.ip));
-        };
-        $self.push(Value::Bool(left $op right));
-        $self.inc_ip();
-        Ok(())
-    }};
-}
 #[derive(Debug, Clone)]
 struct IndexOrigin<T = Value> {
 	pub value: T,
@@ -88,74 +69,6 @@ impl<T> From<(T, usize)> for IndexOrigin<T> {
 			value: value.0,
 			origin: value.1,
 		}
-	}
-}
-#[derive(Debug)]
-pub struct ManagedObject {
-	pub obj: Object,
-	pub refcount: usize,
-}
-impl From<Object> for ManagedObject {
-	fn from(value: Object) -> Self {
-		Self {
-			obj: value,
-			refcount: 0,
-		}
-	}
-}
-#[derive(Debug, Default)]
-pub struct ObjectHeap {
-	items: Slab<ManagedObject>,
-}
-impl ObjectHeap {
-	pub fn new() -> Self {
-		Self::default()
-	}
-	pub fn add(&mut self, obj: Object) -> Value {
-		let id = self.items.insert(obj.into());
-		Value::ObjectRef(id)
-	}
-	pub fn inc_ref(&mut self, id: usize) -> Option<Value> {
-		if !self.items.contains(id) {
-			return None;
-		}
-		self.items[id].refcount += 1;
-		Some(Value::ObjectRef(id))
-	}
-	pub fn dec_ref(&mut self, id: usize) -> Option<Value> {
-		if !self.items.contains(id) {
-			return None;
-		}
-		let obj = &mut self.items[id];
-		if obj.refcount == 0 {
-			self.items.remove(id);
-			return None;
-		}
-		obj.refcount -= 1;
-		Some(Value::ObjectRef(id))
-	}
-	pub fn get(&self, id: usize) -> Option<&Object> {
-		self.items.get(id).map(|m_object| &m_object.obj)
-	}
-	pub fn get_mut(&mut self, id: usize) -> Option<&mut Object> {
-		self.items.get_mut(id).map(|m_object| &mut m_object.obj)
-	}
-}
-impl From<Box<[Object]>> for ObjectHeap {
-	fn from(value: Box<[Object]>) -> Self {
-		let objects = value
-			.into_iter()
-			.enumerate()
-			.map(|(id, obj)| (id, ManagedObject { obj, refcount: 1 }));
-		Self {
-			items: Slab::from_iter(objects),
-		}
-	}
-}
-impl Index<usize> for ObjectHeap {
-	type Output = Object;
-	fn index(&self, index: usize) -> &Self::Output {
-		&self.items[index].obj
 	}
 }
 
@@ -170,13 +83,21 @@ pub struct StackVM<'a> {
 	is_finished: bool,
 	objects: ObjectHeap,
 	const_pool: Box<[Value]>,
-	_symbol_pool: SymbolArray<'a>,
+	symbol_pool: SymbolArray<'a>,
 	pub value_map: Vec<usize>,
 	pub values: Vec<Value>,
 	pub globals: Box<[Value]>,
 }
 
 pub type Result<T = ()> = std::result::Result<T, VmErr>;
+
+#[derive(Clone, Copy)]
+enum BinaryOp {
+	Sub,
+	Mult,
+	Div,
+}
+
 impl<'a> StackVM<'a> {
 	pub fn new(bytecode: ByteCode<'a>) -> Self {
 		// this is done so the builtins dont colide with the user defined globals
@@ -195,7 +116,7 @@ impl<'a> StackVM<'a> {
 			op_args: bytecode.op_args,
 			globals: new_globals.into_boxed_slice(),
 			const_pool: bytecode.const_pool,
-			_symbol_pool: bytecode.symbol_pool,
+			symbol_pool: bytecode.symbol_pool,
 		};
 
 		let frame = Frame::new_toplevel(bytecode.local_count);
@@ -268,18 +189,6 @@ impl<'a> StackVM<'a> {
 		self.inc_ip();
 		Ok(())
 	}
-	fn peek(&self) -> Option<&Value> {
-		self.values.last()
-	}
-	fn type_error<T>(&self, expected: Type, got: IndexOrigin) -> Result<T> {
-		let origin = got.origin;
-		Err(ErrCode::InvalidType {
-			expected,
-			got: got.value.into(),
-		}
-		.into_vmerr(origin))
-	}
-
 	fn add_object(&mut self, obj: impl Into<Object>) -> Value {
 		self.objects.add(obj.into())
 	}
@@ -291,143 +200,70 @@ impl<'a> StackVM<'a> {
 			.get(id)
 			.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(origin))
 	}
+	pub(crate) fn expect_object_mut(&mut self, id: usize, origin: usize) -> Result<&mut Object> {
+		self.objects
+			.get_mut(id)
+			.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(origin))
+	}
+	pub(crate) fn expect_objects_mut<const N: usize>(
+		&mut self,
+		objects: [IndexOrigin<usize>; N],
+	) -> Result<[&mut Object; N]> {
+		for object in &objects {
+			if !self.objects.has(object.value) {
+				return Err(ErrCode::InvalidObjectRef(object.value).into_vmerr(object.origin));
+			}
+		}
+		let error_origin = objects.last().map(|object| (object.value, object.origin));
+		let objects = self
+			.objects
+			.items
+			.get_disjoint_mut(objects.map(|object| object.value))
+			.map_err(|_| {
+				let (id, origin) = error_origin.expect("at least one object is required");
+				ErrCode::InvalidObjectRef(id).into_vmerr(origin)
+			})?;
+		Ok(objects.map(|object| &mut object.obj))
+	}
 	fn push_object(&mut self, obj: impl Into<Object>) {
 		let objref = self.objects.add(obj.into());
 		self.values.push(objref);
 		self.value_map.push(self.ip);
 	}
 
-	fn get_index(&mut self) -> Result<usize> {
+	fn pop_index(&mut self) -> Result<usize> {
 		let oparg = std::mem::take(&mut self.op_args[self.arg_cursor]);
 		self.arg_cursor += 1;
 		#[cfg(target_pointer_width = "32")]
 		if oparg > usize::MAX as u64 {
 			std::hint::cold_path::cold_path();
-			return Err(ErrCode::IndexOutOfBounds.into_vmerr(self.ip));
+			return Err(ErrCode::InvalidStackIndex.into_vmerr(self.ip));
 		}
 		Ok(oparg as usize)
 	}
-	fn get_args(&mut self) -> u64 {
+	fn pop_arg(&mut self) -> u64 {
 		let oparg = std::mem::take(&mut self.op_args[self.arg_cursor]);
 		self.arg_cursor += 1;
 		oparg
 	}
-}
-impl<'a> StackVM<'a> {
-	fn exec_op(&mut self, op: OpCode) -> Result<()> {
-		match op {
-			OpCode::NoOp => {
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::LoadConst => {
-				let args = self.get_index()?;
-				self.push_const(args);
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::Pop => {
-				let val = self.pop()?;
-				if let Value::ObjectRef(id) = val {
-					self.objects.dec_ref(id);
-				}
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::Goto => {
-				let position = self.get_index()?;
-				self.ip = position;
-				Ok(())
-			}
-			OpCode::Exit => {
-				self.stop();
-				Ok(())
-			}
-			OpCode::Flush => {
-				self.values.clear();
-				self.value_map.clear();
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::FlushNull => {
-				self.values.clear();
-				self.value_map.clear();
-				self.push(Value::Null);
-				self.inc_ip();
-				Ok(())
-			}
-
-			// Extracted larger branches
-			OpCode::Branch => self.exec_branch(false),
-			OpCode::NotBranch => self.exec_branch(true),
-			OpCode::StoreGlobal => self.exec_store_global(),
-			OpCode::SwapWith => self.exec_swap_with(),
-			OpCode::SetNull => self.exec_set_null(),
-
-			// Already extracted or naturally complex
-			OpCode::Add => self.exec_add(),
-			OpCode::Sub => self.exec_sub(),
-			OpCode::Mult => self.exec_mult(),
-			OpCode::Div => self.exec_div(),
-			OpCode::Mod => self.exec_mod(),
-			OpCode::Greater => self.exec_greater(),
-			OpCode::Lesser => self.exec_lesser(),
-			OpCode::GreaterEq => self.exec_greater_eq(),
-			OpCode::LesserEq => self.exec_lesser_eq(),
-			OpCode::And => self.exec_and(),
-			OpCode::Or => self.exec_or(),
-			OpCode::Eq => self.exec_eq(),
-			OpCode::NotEq => self.exec_not_eq(),
-			OpCode::Neg => self.exec_neg(),
-			OpCode::Not => self.exec_not(),
-			OpCode::NullCo => self.exec_null_co(),
-			OpCode::Call => self.exec_call(0),
-			OpCode::Call1 => self.exec_call(1),
-			OpCode::Call2 => self.exec_call(2),
-			OpCode::Call3 => self.exec_call(3),
-			OpCode::Call4 => self.exec_call(4),
-
-			OpCode::CallN => {
-				let args = self.get_args() as u8;
-				self.exec_call(args)
-			}
-			OpCode::LoadGlobal => self.exec_loadglobal(),
-			OpCode::LoadLocal => {
-				let args = self.get_index()?;
-				self.load_local(args)
-			}
-			OpCode::StoreLocal => {
-				let args = self.get_index()?;
-				self.store_local(args)
-			}
-			OpCode::Ret => self.exec_ret(),
-			OpCode::Index => {
-				self.exec_index()?;
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::IndexMut => {
-				self.exec_index_mut()?;
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::MakeList => {
-				let len = self.get_index()?;
-				let chunk = self.pop_chunk(len);
-				self.push_object(ListObject(chunk));
-				self.inc_ip();
-				Ok(())
-			}
-			OpCode::NewInstance => self.exec_new_instance(),
-			_ => todo!(),
+	fn pop_symbolarg(&mut self) -> Result<SymbolId> {
+		let arg = self.pop_arg();
+		if arg > NonMaxU32::MAX.get() as u64 {
+			Err(ErrCode::Unspecified(format!(
+				"Invalid symbol id specified in instruction argument."
+			))
+			.into_vmerr(self.ip))
+		} else {
+			Ok(unsafe { SymbolId::new_unchecked(arg as u32) })
 		}
 	}
-
+}
+impl StackVM<'_> {
 	fn exec_branch(&mut self, jump_if_true: bool) -> Result {
-		let position = self.get_index()?;
+		let position = self.pop_index()?;
 		let cond = self.pop_raw()?;
 		let Value::Bool(b) = cond.value else {
-			return self.type_error(Type::Bool, cond);
+			type_err!(Type::Bool, cond);
 		};
 		if b == jump_if_true {
 			self.ip = position;
@@ -438,7 +274,7 @@ impl<'a> StackVM<'a> {
 	}
 
 	fn exec_store_global(&mut self) -> Result {
-		let index = self.get_index()?;
+		let index = self.pop_index()?;
 		let val = self.pop()?;
 		let slot = self
 			.globals
@@ -450,7 +286,7 @@ impl<'a> StackVM<'a> {
 	}
 
 	fn exec_swap_with(&mut self) -> Result {
-		let index = self.get_index()?;
+		let index = self.pop_index()?;
 		let value = self.load_const(index);
 		if let Some(cur) = self.values.last_mut() {
 			*cur = value;
@@ -472,7 +308,7 @@ impl<'a> StackVM<'a> {
 	}
 
 	fn exec_loadglobal(&mut self) -> Result {
-		let index = self.get_index()?;
+		let index = self.pop_index()?;
 		// Using .get() for safe access in case of invalid index from codegen
 		let val = self
 			.globals
@@ -487,25 +323,6 @@ impl<'a> StackVM<'a> {
 		self.inc_ip();
 		Ok(())
 	}
-	fn pop(&mut self) -> Result<Value> {
-		self.value_map.pop();
-		self.values
-			.pop()
-			.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))
-	}
-	fn pop_raw(&mut self) -> Result<IndexOrigin> {
-		//dbg!(&self.values);
-		Ok((
-			self.values
-				.pop()
-				.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))?,
-			self.value_map
-				.pop()
-				.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))?,
-		)
-			.into())
-	}
-
 	fn load_const(&mut self, id: usize) -> Value {
 		mem::replace(&mut self.const_pool[id], Value::Undefined)
 	}
@@ -525,6 +342,44 @@ impl<'a> StackVM<'a> {
 		}
 		self.values.push(value);
 		self.value_map.push(self.ip);
+	}
+}
+impl<'a> StackVM<'a> {
+	fn peek_some(&self) -> Result<Value> {
+		self.values
+			.last()
+			.copied()
+			.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))
+	}
+	fn peek_some_raw(&self) -> Result<IndexOrigin> {
+		let val = self
+			.values
+			.last()
+			.copied()
+			.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))?;
+		let origin = self
+			.value_map
+			.last()
+			.copied()
+			.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))?;
+		Ok((val, origin).into())
+	}
+	fn pop(&mut self) -> Result<Value> {
+		self.value_map.pop();
+		self.values
+			.pop()
+			.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))
+	}
+	fn pop_raw(&mut self) -> Result<IndexOrigin> {
+		Ok((
+			self.values
+				.pop()
+				.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))?,
+			self.value_map
+				.pop()
+				.ok_or(ErrCode::EmptyStack.into_vmerr(self.ip))?,
+		)
+			.into())
 	}
 	fn pop_chunk(&mut self, len: usize) -> Vec<Value> {
 		self.values.drain(self.values.len() - len..).collect()
@@ -551,6 +406,9 @@ impl<'a> StackVM<'a> {
 //Arithmetic ops impl
 impl<'a> StackVM<'a> {
 	fn typecheck_pair(&mut self, left: &Value, right: &Value) -> Result {
+		if matches!(left, Value::ObjectRef(_)) || matches!(right, Value::ObjectRef(_)) {
+			return Ok(());
+		}
 		if mem::discriminant(left) != mem::discriminant(right) {
 			return Err(ErrCode::MixedTypes {
 				first: left.clone().into(),
@@ -565,6 +423,51 @@ impl<'a> StackVM<'a> {
 	fn exec_add_native_obj(&self, left: &dyn NativeTrait, right: Value) -> Result<WholeValue> {
 		left.lang_add(right, self)
 			.map_err(|err| VmErr::new(self.ip, err))
+	}
+	fn exec_binary_native_obj(
+		&self,
+		left: &dyn NativeTrait,
+		right: Value,
+		op: BinaryOp,
+	) -> Result<WholeValue> {
+		let result = match op {
+			BinaryOp::Sub => left.lang_sub(right, self),
+			BinaryOp::Mult => left.lang_mult(right, self),
+			BinaryOp::Div => left.lang_div(right, self),
+		};
+		result.map_err(|err| VmErr::new(self.ip, err))
+	}
+	fn exec_binary_object(
+		&mut self,
+		left: IndexOrigin<usize>,
+		right: IndexOrigin,
+		op: BinaryOp,
+	) -> Result<WholeValue> {
+		let obj = self.expect_object(left.value, left.origin)?;
+		match obj {
+			Object::Native(obj) => self.exec_binary_native_obj(obj.deref(), right.value, op),
+			Object::String(obj) => self.exec_binary_native_obj(obj, right.value, op),
+			Object::List(_) | Object::Class(_) => Err(ErrCode::UnsupportedOperation {
+				op: match op {
+					BinaryOp::Sub => "-",
+					BinaryOp::Mult => "*",
+					BinaryOp::Div => "/",
+				}
+				.to_string(),
+				target: Type::Class,
+			}
+			.into_vmerr(self.ip)),
+			Object::Instance(_) => Err(ErrCode::UnsupportedOperation {
+				op: match op {
+					BinaryOp::Sub => "-",
+					BinaryOp::Mult => "*",
+					BinaryOp::Div => "/",
+				}
+				.to_string(),
+				target: Type::Custom("instance".to_string()),
+			}
+			.into_vmerr(self.ip)),
+		}
 	}
 	fn exec_add_object(&mut self, left: IndexOrigin<usize>, right: IndexOrigin) -> Result {
 		let obj = self.expect_object(left.value, left.origin)?;
@@ -621,38 +524,132 @@ impl<'a> StackVM<'a> {
 	}
 
 	fn exec_sub(&mut self) -> Result {
-		impl_binary_op!(self, -)
+		impl_binary_op!(self, -, BinaryOp::Sub)
 	}
 	fn exec_mult(&mut self) -> Result {
-		impl_binary_op!(self, *)
+		impl_binary_op!(self, *, BinaryOp::Mult)
 	}
 	fn exec_div(&mut self) -> Result {
-		impl_binary_op!(self, /)
+		impl_binary_op!(self, /, BinaryOp::Div)
 	}
 	fn exec_mod(&mut self) -> Result {
-		impl_binary_op!(self, %)
+		let (lhs, rhs) = self.pop_pair_raw()?;
+		self.typecheck_pair(&lhs.value, &rhs.value)?;
+		let result = match (lhs, rhs) {
+			(
+				IndexOrigin {
+					value: Value::Int(left),
+					..
+				},
+				IndexOrigin {
+					value: Value::Int(right),
+					..
+				},
+			) => Value::Int(left % right),
+			(
+				IndexOrigin {
+					value: Value::Float(left),
+					..
+				},
+				IndexOrigin {
+					value: Value::Float(right),
+					..
+				},
+			) => Value::Float(left % right),
+			(IndexOrigin { value: val, .. }, _) => {
+				return Err(ErrCode::UnsupportedOperation {
+					op: "%".to_string(),
+					target: val.into(),
+				}
+				.into_vmerr(self.ip));
+			}
+		};
+		self.push(result);
+		self.inc_ip();
+		Ok(())
 	}
-
+	fn compare_object(&mut self, left: IndexOrigin<usize>, right: IndexOrigin) -> Result<Ordering> {
+		let left = self.expect_object(left.value, left.origin)?;
+		match (left, right) {
+			(Object::Native(native), right) => native
+				.lang_ord(right.value, self)
+				.map_err(|err| VmErr::new(self.ip, err)),
+			(Object::String(string), right) => string
+				.lang_ord(right.value, self)
+				.map_err(|err| VmErr::new(self.ip, err)),
+			(Object::Instance(_), _) | (Object::List(_), _) | (Object::Class(_), _) => {
+				Err(ErrCode::UnsupportedOperation {
+					op: "comparison".to_string(),
+					target: left.into(),
+				}
+				.into_vmerr(self.ip))
+			}
+		}
+	}
+	fn compare_value(&mut self, left: &IndexOrigin, right: IndexOrigin) -> Result<Ordering> {
+		match (left.value, right.value) {
+			(Value::Float(l), Value::Float(r)) => Ok(l.total_cmp(&r)),
+			(Value::Int(l), Value::Int(r)) => Ok(l.cmp(&r)),
+			(Value::ObjectRef(id), _) => self.compare_object((id, left.origin).into(), right),
+			(Value::Bool(l), Value::Bool(r)) => Ok(l.cmp(&r)),
+			_ => Err(ErrCode::MixedTypes {
+				first: left.value.into(),
+				last: right.value.into(),
+			}
+			.into_vmerr(self.ip)),
+		}
+	}
 	fn exec_greater(&mut self) -> Result {
-		impl_comparison_op!(self, >)
+		let (left, right) = self.pop_pair_raw()?;
+		let result = self.compare_value(&left, right)?.is_gt();
+		self.push(Value::Bool(result));
+		self.inc_ip();
+		Ok(())
 	}
 	fn exec_lesser(&mut self) -> Result {
-		impl_comparison_op!(self, <)
+		let (left, right) = self.pop_pair_raw()?;
+		let result = self.compare_value(&left, right)?.is_lt();
+		self.push(Value::Bool(result));
+		self.inc_ip();
+		Ok(())
 	}
 	fn exec_greater_eq(&mut self) -> Result {
-		impl_comparison_op!(self, >=)
+		let (left, right) = self.pop_pair_raw()?;
+		let result = self.compare_value(&left, right)?.is_ge();
+		self.push(Value::Bool(result));
+		self.inc_ip();
+		Ok(())
 	}
 	fn exec_lesser_eq(&mut self) -> Result {
-		impl_comparison_op!(self, <=)
+		let (left, right) = self.pop_pair_raw()?;
+		let result = self.compare_value(&left, right)?.is_le();
+		self.push(Value::Bool(result));
+		self.inc_ip();
+		Ok(())
 	}
 
 	fn exec_and(&mut self) -> Result {
-		impl_logical_op!(self, &&)
+		let (left, right) = self.get_bool_pair()?;
+		self.push(Value::Bool(left && right));
+		self.inc_ip();
+		Ok(())
 	}
 	fn exec_or(&mut self) -> Result {
-		impl_logical_op!(self, ||)
+		let (left, right) = self.get_bool_pair()?;
+		self.push(Value::Bool(left || right));
+		self.inc_ip();
+		Ok(())
 	}
-
+	fn get_bool_pair(&mut self) -> Result<(bool, bool)> {
+		let (lhs, rhs) = self.pop_pair_raw()?;
+		let Value::Bool(left) = lhs.value else {
+			type_err!(Type::Bool, lhs)
+		};
+		let Value::Bool(right) = rhs.value else {
+			type_err!(Type::Bool, rhs)
+		};
+		Ok((left, right))
+	}
 	fn exec_eq(&mut self) -> Result {
 		let (lhs, rhs) = self.pop_pair_raw()?;
 		let result = match (lhs.value, rhs.value) {
@@ -684,23 +681,6 @@ impl<'a> StackVM<'a> {
 			}
 		}
 		.map_err(|err| VmErr::new(self.ip, err))?;
-		let result = match result {
-			WholeValue::Value(value) => value,
-			WholeValue::Object(object) => {
-				return Err(ErrCode::InvalidType {
-					expected: Type::Bool,
-					got: object.into(),
-				}
-				.into_vmerr(self.ip));
-			}
-		};
-		let Value::Bool(result) = result else {
-			return Err(ErrCode::InvalidType {
-				expected: Type::Bool,
-				got: result.into(),
-			}
-			.into_vmerr(self.ip));
-		};
 		Ok(result)
 	}
 
@@ -735,11 +715,7 @@ impl<'a> StackVM<'a> {
 	fn exec_not(&mut self) -> Result {
 		let val = self.pop()?;
 		let Value::Bool(b) = val else {
-			return Err(ErrCode::InvalidType {
-				expected: Type::Bool,
-				got: val.into(),
-			}
-			.into_vmerr(self.ip));
+			type_err!(Type::Bool, val, self.ip);
 		};
 		self.push(Value::Bool(!b));
 		self.inc_ip();
@@ -797,7 +773,7 @@ impl<'a> StackVM<'a> {
 			self.pop_chunk(arg_len as usize)
 		};
 
-		let mut frame = Frame::new(address, func_data, self.ip);
+		let mut frame = Frame::new(address, func_data.get_local_count(), self.ip);
 		frame.set_values(&args);
 		let func_address = frame.address;
 		self.push_frame(frame)?;
@@ -821,11 +797,7 @@ impl<'a> StackVM<'a> {
 			Value::NativeFunction(func) => self.exec_native_call(func, arg_len)?,
 			Value::Function { address, data } => self.exec_func_call(address, data, arg_len)?,
 			_ => {
-				return Err(ErrCode::InvalidType {
-					expected: Type::Function,
-					got: value.into(),
-				}
-				.into_vmerr(self.ip));
+				type_err!(Type::Function, value, self.ip);
 			}
 		};
 
@@ -844,7 +816,7 @@ impl<'a> StackVM<'a> {
 		let index = self.pop_raw()?;
 
 		let Value::ObjectRef(refid) = refid.value else {
-			return self.type_error(Type::ObjectRef, refid);
+			type_err!(Type::ObjectRef, refid);
 		};
 		let result = {
 			let Some(obj) = self.objects.get(refid) else {
@@ -867,31 +839,16 @@ impl<'a> StackVM<'a> {
 		let index = self.pop()?;
 		let value = self.pop()?;
 		let Value::ObjectRef(id) = target.value else {
-			return self.type_error(Type::ObjectRef, target);
+			type_err!(Type::ObjectRef, target);
 		};
 		let result = match value {
 			Value::ObjectRef(value_id) if value_id != id => {
-				if !self.objects.items.contains(id) {
-					return Err(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip));
-				}
-				if !self.objects.items.contains(value_id) {
-					return Err(ErrCode::InvalidObjectRef(value_id).into_vmerr(self.ip));
-				}
 				let [target, value] = self
-					.objects
-					.items
-					.get_disjoint_mut([id, value_id])
-					.map_err(|_| ErrCode::InvalidObjectRef(value_id).into_vmerr(self.ip))?;
-				call_lang_index_mut(
-					&mut target.obj,
-					index,
-					NativeValue::Object(value_id, &value.obj),
-				)
+					.expect_objects_mut([(id, target.origin).into(), (value_id, self.ip).into()])?;
+				call_lang_index_mut(target, index, NativeValue::Object(value_id, value))
 			}
 			value => {
-				let Some(target) = self.objects.get_mut(id) else {
-					return Err(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip));
-				};
+				let target = self.expect_object_mut(id, target.origin)?;
 				call_lang_index_mut(target, index, NativeValue::Value(value))
 			}
 		};
@@ -922,31 +879,165 @@ impl<'a> StackVM<'a> {
 		//step 1 get class
 		let target = self.pop_raw()?;
 		let Value::ObjectRef(ref_id) = target.value else {
-			return self.type_error(Type::ObjectRef, target);
+			type_err!(Type::ObjectRef, target);
 		};
 		let obj = &self.objects[ref_id];
 		let Object::Class(class) = obj else {
-			return Err(ErrCode::InvalidType {
-				expected: Type::Class,
-				got: obj.into(),
-			}
-			.into_vmerr(target.origin));
+			type_err!(Type::Class, obj, target.origin);
 		};
 		let ctor_adress = class.ctor_adress;
 		//step 2 make instance
+
+		let fields: HashMap<SymbolId, Field> = class
+			.fields
+			.iter()
+			.filter(|&(key, _)| key.is_static)
+			.map(|(key, field)| (key.id, field.clone()))
+			.collect();
 		let instance = Instance {
 			name: class.name,
-			fields: class.instance_fields.clone(),
+			fields,
 		};
+		let type_id = class.type_id;
 		let refid = self.objects.add(instance.into());
 
 		//step 3 call ctor
-		let mut ctor_frame = Frame::new(ctor_adress, FuncData::new(1, 1), self.ip);
+		let mut ctor_frame = Frame::new_instance_frame(ctor_adress, type_id, self.ip);
 		ctor_frame.set(0, refid);
 		self.push_frame(ctor_frame)?;
 		self.ip = ctor_adress;
 		self.load_local(0)?;
 		Ok(())
+	}
+}
+impl<'a> StackVM<'a> {
+	fn exec_set_prop(&mut self, pops: bool) -> Result {
+		let name = self.pop_symbolarg()?;
+		let target = if pops {
+			self.pop_raw()
+		} else {
+			self.peek_some_raw()
+		}?;
+		let origin = target.origin;
+		let Value::ObjectRef(target) = target.value else {
+			type_err!(Type::ObjectRef, target);
+		};
+		let target = self.expect_object(target, origin)?;
+		match target {
+			Object::Native(obj) => {
+				let name = &self.symbol_pool[name];
+			}
+			_ => todo!(),
+		}
+		todo!()
+	}
+}
+impl<'a> StackVM<'a> {
+	fn exec_op(&mut self, op: OpCode) -> Result<()> {
+		match op {
+			OpCode::NoOp => {
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::LoadConst => {
+				let args = self.pop_index()?;
+				self.push_const(args);
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::Pop => {
+				let val = self.pop()?;
+				if let Value::ObjectRef(id) = val {
+					self.objects.dec_ref(id);
+				}
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::Goto => {
+				let position = self.pop_index()?;
+				self.ip = position;
+				Ok(())
+			}
+			OpCode::Exit => {
+				self.stop();
+				Ok(())
+			}
+			OpCode::Flush => {
+				self.values.clear();
+				self.value_map.clear();
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::FlushNull => {
+				self.values.clear();
+				self.value_map.clear();
+				self.push(Value::Null);
+				self.inc_ip();
+				Ok(())
+			}
+
+			OpCode::Branch => self.exec_branch(false),
+			OpCode::NotBranch => self.exec_branch(true),
+			OpCode::StoreGlobal => self.exec_store_global(),
+			OpCode::SwapWith => self.exec_swap_with(),
+			OpCode::SetNull => self.exec_set_null(),
+
+			OpCode::Add => self.exec_add(),
+			OpCode::Sub => self.exec_sub(),
+			OpCode::Mult => self.exec_mult(),
+			OpCode::Div => self.exec_div(),
+			OpCode::Mod => self.exec_mod(),
+			OpCode::Greater => self.exec_greater(),
+			OpCode::Lesser => self.exec_lesser(),
+			OpCode::GreaterEq => self.exec_greater_eq(),
+			OpCode::LesserEq => self.exec_lesser_eq(),
+			OpCode::And => self.exec_and(),
+			OpCode::Or => self.exec_or(),
+			OpCode::Eq => self.exec_eq(),
+			OpCode::NotEq => self.exec_not_eq(),
+			OpCode::Neg => self.exec_neg(),
+			OpCode::Not => self.exec_not(),
+			OpCode::NullCo => self.exec_null_co(),
+			OpCode::Call => self.exec_call(0),
+			OpCode::Call1 => self.exec_call(1),
+			OpCode::Call2 => self.exec_call(2),
+			OpCode::Call3 => self.exec_call(3),
+			OpCode::Call4 => self.exec_call(4),
+
+			OpCode::CallN => {
+				let args = self.pop_arg() as u8;
+				self.exec_call(args)
+			}
+			OpCode::LoadGlobal => self.exec_loadglobal(),
+			OpCode::LoadLocal => {
+				let args = self.pop_index()?;
+				self.load_local(args)
+			}
+			OpCode::StoreLocal => {
+				let args = self.pop_index()?;
+				self.store_local(args)
+			}
+			OpCode::Ret => self.exec_ret(),
+			OpCode::Index => {
+				self.exec_index()?;
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::IndexMut => {
+				self.exec_index_mut()?;
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::MakeList => {
+				let len = self.pop_index()?;
+				let chunk = self.pop_chunk(len);
+				self.push_object(ListObject(chunk));
+				self.inc_ip();
+				Ok(())
+			}
+			OpCode::NewInstance => self.exec_new_instance(),
+			_ => todo!(),
+		}
 	}
 }
 impl<'a> ByteCode<'a> {

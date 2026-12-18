@@ -8,17 +8,18 @@ fn ansii_green(value: impl ToString) -> String {
 	let value = value.to_string();
 	return format!("\x1b[0;92m{value}\x1b[0m");
 }
+
 pub use error::GenErr;
 
 use super::instructions::{IrNode as Op, *};
 use crate::{
-	collections::{spans::IntoSpanned, Span, SpanMap, Spanned},
+	collections::{FileId, NonMaxU32, Span, SpanMap, Spanned, spans::IntoSpanned},
 	frontend::{
 		nameres::{
+			VarId,
 			resolved_nodes::{
 				self as res, RNodeSpan, ResolvedAst, ResolvedAstNode, ResolvedNode as RNode,
 			},
-			VarId,
 		},
 		opkind::*,
 	},
@@ -28,7 +29,14 @@ use crate::{
 };
 
 pub type Result<T = ()> = std::result::Result<T, ErrorBox<GenErr>>;
-
+fn bail_fn<T>(err: GenErr, span: Span, file_id: FileId) -> Result<T> {
+	return Err(err.to_errorbox(span, file_id));
+}
+macro_rules! bail {
+	($($reason:tt)*) => {
+		return bail_fn(GenErr::$($reason)*)
+	};
+}
 impl From<BinaryOp> for Op {
 	fn from(value: BinaryOp) -> Self {
 		use BinaryOp as Bin;
@@ -127,6 +135,7 @@ pub struct IRgen {
 	globals: Vec<IrLiteral>,
 	functions: Vec<Op>,
 	fn_end_indexes: Vec<Spanned<usize>>,
+	type_counter: u32,
 }
 
 impl Default for IRgen {
@@ -139,6 +148,7 @@ impl Default for IRgen {
 			globals: Default::default(),
 			functions: Default::default(),
 			fn_end_indexes: Default::default(),
+			type_counter: 0,
 		}
 	}
 }
@@ -345,7 +355,7 @@ impl IRgen {
 				self.span_map.push(start, bytecode.len(), span);
 			}
 			_ => {
-				return Err(GenErr::InvalidAssignTarget.to_errorbox(target.span, self.file_id));
+				bail!(InvalidAssignTarget, target.span, self.file_id);
 			}
 		};
 		let stop = bytecode.len();
@@ -477,7 +487,7 @@ impl IRgen {
 	/// Compiles a function's body and wraps it in a callable `Function` value.
 	fn gen_func_lit(&mut self, func: res::FunctionLit, span: Span) -> Result<Function> {
 		if func.args.len() > u8::MAX.into() {
-			return Err(GenErr::TooManyArguments(func.args.len()).to_errorbox(span, self.file_id));
+			bail!(TooManyArguments(func.args.len()), span, self.file_id);
 		}
 		let param_count = func.args.len() as u8;
 		let local_count = (param_count as u16)
@@ -527,7 +537,7 @@ impl IRgen {
 		let start = bytecode.len();
 		let arg_len = args.len();
 		if arg_len > u8::MAX.into() {
-			return Err(GenErr::TooManyArguments(arg_len).to_errorbox(span, self.file_id));
+			bail!(TooManyArguments(arg_len), span, self.file_id);
 		}
 
 		let args_start = bytecode.len();
@@ -572,7 +582,15 @@ impl IRgen {
 		let class_index = bytecode.len();
 		bytecode.push(Op::NoOp);
 		let (ctor_address, ctor_end_address) = self.gen_label_header("ctor");
+		let Some(type_id) = NonMaxU32::new(self.type_counter) else {
+			bail!(
+				Unspecified("Invalid type id ".to_owned()),
+				span,
+				self.file_id
+			)
+		};
 		let mut translated = ClassLit {
+			type_id,
 			name: class.name,
 			fields: HashMap::with_capacity(class.fields.len()),
 			methods: HashMap::with_capacity(class.fields.len()),
@@ -683,7 +701,7 @@ impl IRgen {
 		let start = bytecode.len();
 		let arg_len = method.args.len();
 		if arg_len > u8::MAX.into() {
-			return Err(GenErr::TooManyArguments(arg_len).to_errorbox(span, self.file_id));
+			bail!(TooManyArguments(arg_len), span, self.file_id);
 		}
 		for arg in method.args {
 			self.node_gen(arg, bytecode)?;
@@ -751,15 +769,13 @@ impl IRgen {
 			}
 			RNode::Continue => {
 				let Some(loopid) = self.loop_stack.last() else {
-					return Err(GenErr::Unspecified("Invalid loop controlflow".to_owned())
-						.to_errorbox(node.span, self.file_id));
+					bail!(ContinueOutsideLoop, node.span, self.file_id);
 				};
 				bytecode.push(Op::Goto(format!("loop_start@{loopid}")))
 			}
 			RNode::Break => {
 				let Some(loopid) = self.loop_stack.last() else {
-					return Err(GenErr::Unspecified("Invalid loop controlflow".to_owned())
-						.to_errorbox(node.span, self.file_id));
+					bail!(BreakOutsideLoop, node.span, self.file_id);
 				};
 				bytecode.push(Op::Goto(format!("loop_end@{loopid}")))
 			}

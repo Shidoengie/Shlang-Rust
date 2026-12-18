@@ -2,9 +2,10 @@ use core::fmt;
 use std::{
 	collections::HashMap,
 	fmt::{Debug, Display},
+	num::NonZeroU32,
 };
 
-use crate::collections::{sorted_debug_map, Spanned};
+use crate::collections::{NonMaxU32, Spanned, sorted_debug_map};
 use crate::symbols::{FieldKey, SymbolId};
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,7 @@ impl From<Function> for IrLiteral {
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct ClassLit {
+	pub type_id: NonMaxU32,
 	pub name: Option<Spanned<SymbolId>>,
 	#[serde(with = "crate::symbols::field_key_map")]
 	pub fields: HashMap<FieldKey, Field>,

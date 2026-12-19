@@ -354,6 +354,15 @@ impl IRgen {
 				bytecode.push(Op::IndexMut);
 				self.span_map.push(start, bytecode.len(), span);
 			}
+			RNode::FieldAccess(target, kind) => {
+				let res::AccessType::Property(prop) = kind.item else {
+					bail!(InvalidAssignTarget, target.span, self.file_id);
+				};
+				self.node_gen(value, bytecode)?;
+				self.node_gen(target.deref_item(), bytecode)?;
+				bytecode.push(Op::SetProperty(prop));
+				self.span_map.push(start, bytecode.len(), span);
+			}
 			_ => {
 				bail!(InvalidAssignTarget, target.span, self.file_id);
 			}

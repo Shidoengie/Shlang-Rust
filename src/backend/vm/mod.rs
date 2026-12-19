@@ -15,7 +15,7 @@ use crate::{
 		},
 	},
 	collections::NonMaxU32,
-	symbols::{SymbolArray, SymbolId},
+	symbols::{FieldKey, SymbolArray, SymbolId},
 };
 use object_heap::*;
 use std::{cmp::Ordering, collections::HashMap, mem, ops::Deref};
@@ -35,6 +35,14 @@ macro_rules! type_err {
 	};
 	($expected: expr, $got: expr, $origin: expr $(,)?) => {
 		return type_error($expected, ($got, $origin).into())
+	};
+}
+fn unspec_err<T>(msg: &str, origin: usize) -> Result<T> {
+	Err(ErrCode::Unspecified(msg.into()).into_vmerr(origin))
+}
+macro_rules! unspec_err {
+	($msg: expr, $origin:expr) => {
+		return unspec_err($msg, $origin)
 	};
 }
 macro_rules! impl_binary_op {
@@ -131,10 +139,15 @@ impl<'a> StackVM<'a> {
 			if self.is_finished {
 				break;
 			}
+			dbg!(&self.values);
 			self.exec_op(*op)?;
 		}
 
 		Ok(())
+	}
+	fn can_access_private(&self, type_id: NonMaxU32) -> Result<bool> {
+		let frame = self.expect_frame()?;
+		Ok(frame.parent_class.is_some_and(|parent| parent == type_id))
 	}
 	fn stop(&mut self) {
 		self.is_finished = true;
@@ -142,17 +155,16 @@ impl<'a> StackVM<'a> {
 	fn inc_ip(&mut self) {
 		self.ip += 1
 	}
-
-	fn expect_frame(&mut self) -> Result<&mut Frame> {
-		let Some(frame) = self.call_stack.peek_mut() else {
-			return Err(ErrCode::ExpectedStackFrame.into_vmerr(self.ip));
-		};
-		Ok(frame)
+	fn expect_frame(&self) -> Result<&Frame> {
+		self.call_stack.expect_frame(self.ip)
+	}
+	fn expect_frame_mut(&mut self) -> Result<&mut Frame> {
+		self.call_stack.expect_frame_mut(self.ip)
 	}
 	fn load_local(&mut self, id: usize) -> Result {
 		let index = self.ip;
 		let val = self
-			.expect_frame()?
+			.expect_frame_mut()?
 			.get(id)
 			.ok_or(ErrCode::InvalidStackIndex(id).into_vmerr(index))?;
 		match val {
@@ -184,7 +196,7 @@ impl<'a> StackVM<'a> {
 	fn store_local(&mut self, id: usize) -> Result {
 		let val = self.pop()?;
 		// Ensure the index exists before storing
-		let frame = self.expect_frame()?;
+		let frame = self.expect_frame_mut()?;
 		frame[id] = val;
 		self.inc_ip();
 		Ok(())
@@ -194,6 +206,15 @@ impl<'a> StackVM<'a> {
 	}
 	pub(crate) fn get_object(&self, id: usize) -> Option<&Object> {
 		self.objects.get(id)
+	}
+	fn object_from_value(&self, value: IndexOrigin) -> Result<IndexOrigin<&Object>> {
+		let Value::ObjectRef(id) = value.value else {
+			type_err!(Type::ObjectRef, value)
+		};
+		let Some(obj) = self.objects.get(id) else {
+			return Err(ErrCode::InvalidObjectRef(id).into_vmerr(value.origin));
+		};
+		Ok((obj, value.origin).into())
 	}
 	pub(crate) fn expect_object(&self, id: usize, origin: usize) -> Result<&Object> {
 		self.objects
@@ -205,7 +226,7 @@ impl<'a> StackVM<'a> {
 			.get_mut(id)
 			.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(origin))
 	}
-	pub(crate) fn expect_objects_mut<const N: usize>(
+	fn expect_objects_mut<const N: usize>(
 		&mut self,
 		objects: [IndexOrigin<usize>; N],
 	) -> Result<[&mut Object; N]> {
@@ -891,11 +912,11 @@ impl<'a> StackVM<'a> {
 		let fields: HashMap<SymbolId, Field> = class
 			.fields
 			.iter()
-			.filter(|&(key, _)| key.is_static)
+			.filter(|&(key, _)| !key.is_static)
 			.map(|(key, field)| (key.id, field.clone()))
 			.collect();
 		let instance = Instance {
-			name: class.name,
+			type_id: class.type_id,
 			fields,
 		};
 		let type_id = class.type_id;
@@ -913,23 +934,83 @@ impl<'a> StackVM<'a> {
 impl<'a> StackVM<'a> {
 	fn exec_set_prop(&mut self, pops: bool) -> Result {
 		let name = self.pop_symbolarg()?;
-		let target = if pops {
-			self.pop_raw()
+		let (target, value) = if pops {
+			self.pop_pair_raw()?
 		} else {
-			self.peek_some_raw()
-		}?;
+			(self.pop_raw()?, self.peek_some_raw()?)
+		};
+
 		let origin = target.origin;
 		let Value::ObjectRef(target) = target.value else {
 			type_err!(Type::ObjectRef, target);
 		};
-		let target = self.expect_object(target, origin)?;
+		let Some(target) = self.objects.get_mut(target) else {
+			return Err(ErrCode::InvalidObjectRef(target).into_vmerr(origin));
+		};
+
 		match target {
-			Object::Native(obj) => {
-				let name = &self.symbol_pool[name];
+			Object::Instance(instance) => {
+				let type_id = instance.type_id;
+
+				let Some(field) = instance.fields.get_mut(&name) else {
+					unspec_err!("field not found", self.ip);
+				};
+
+				let field_data = field.metadata;
+				let has_priv_access = self.call_stack.has_private_access(type_id, self.ip)?;
+				if field_data.is_private() && !has_priv_access {
+					unspec_err!("tried to access private property", self.ip);
+				}
+				if !field_data.can_be_set() {
+					unspec_err!(
+						"tried to assign a value to a already locked readonly property",
+						self.ip
+					);
+				}
+				field.value = FieldKind::Property(value.value);
 			}
 			_ => todo!(),
 		}
-		todo!()
+		Ok(())
+	}
+	fn prop_from_name(&self, target: IndexOrigin<&Object>, name: SymbolId) -> Result<Value> {
+		let (prop, has_priv_access) = match target.value {
+			Object::Native(native_trait) => todo!(),
+			Object::Instance(instance) => {
+				let has_priv_access = self.can_access_private(instance.type_id)?;
+				(instance.fields.get(&name), has_priv_access)
+			}
+			Object::Class(class) => {
+				let has_priv_access = self.can_access_private(class.type_id)?;
+				let key = &FieldKey::new(name, true);
+				(class.fields.get(key), has_priv_access)
+			}
+			_ => todo!(),
+		};
+
+		let Some(prop) = prop else {
+			unspec_err!("field not found", self.ip);
+		};
+		if prop.metadata.is_private() && !has_priv_access {
+			unspec_err!("tried to access private property", self.ip);
+		}
+		let FieldKind::Property(prop) = prop.value else {
+			unspec_err!("tried to access a property instead of calling it", self.ip);
+		};
+		return Ok(prop);
+	}
+	fn exec_get_prop(&mut self) -> Result {
+		let name = self.pop_symbolarg()?;
+		let target = self.pop_raw()?;
+		let target = self.object_from_value(target)?;
+		let value = self.prop_from_name(target, name)?;
+		if let Value::ObjectRef(id) = value {
+			self.objects
+				.inc_ref(id)
+				.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip))?;
+		}
+		self.push(value);
+		Ok(())
 	}
 }
 impl<'a> StackVM<'a> {
@@ -1035,7 +1116,11 @@ impl<'a> StackVM<'a> {
 				self.inc_ip();
 				Ok(())
 			}
+			OpCode::GetProperty => self.exec_get_prop(),
+			OpCode::SetProperty => self.exec_set_prop(true),
+			OpCode::RefSetProperty => self.exec_set_prop(false),
 			OpCode::NewInstance => self.exec_new_instance(),
+
 			_ => todo!(),
 		}
 	}

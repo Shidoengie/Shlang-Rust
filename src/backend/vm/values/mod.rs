@@ -269,36 +269,53 @@ pub enum FieldKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 pub struct FieldData(u8);
 impl FieldData {
-	pub const PRIVATE: Self = FieldData(1 << 0);
-	pub const READONLY: Self = FieldData(1 << 1);
-
+	const PRIVATE: u8 = 0b00000001;
+	const READONLY: u8 = 0b00000010;
+	const IS_SET: u8 = 0b00000100;
 	pub fn new(is_private: bool, is_readonly: bool) -> Self {
 		let mut data = 0u8;
 		if is_private {
-			data |= Self::PRIVATE.0;
+			data |= Self::PRIVATE;
 		}
 		if is_readonly {
-			data |= Self::READONLY.0;
+			data |= Self::READONLY;
 		}
 		Self(data)
 	}
 	pub const fn is_private(&self) -> bool {
-		(self.0 & Self::PRIVATE.0) != 0
+		(self.0 & Self::PRIVATE) != 0
 	}
 	pub const fn is_readonly(&self) -> bool {
-		(self.0 & Self::READONLY.0) != 0
+		(self.0 & Self::READONLY) != 0
+	}
+	pub const fn is_set(&self) -> bool {
+		(self.0 & Self::IS_SET) != 0
+	}
+	pub const fn lock(&mut self) {
+		self.0 |= Self::IS_SET
+	}
+	pub const fn unlock(&mut self) {
+		self.0 &= !Self::IS_SET
+	}
+	pub const fn can_be_set(&self) -> bool {
+		!(self.is_readonly()) || self.is_readonly() && !self.is_set()
 	}
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Instance {
-	pub name: Option<SymbolId>,
+	pub type_id: NonMaxU32,
 	pub fields: HashMap<SymbolId, Field>,
+}
+impl fmt::Display for Instance {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "<instance#{}>", self.type_id)
+	}
 }
 impl fmt::Debug for Instance {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.debug_struct("Instance")
-			.field("name", &self.name)
+			.field("type_id", &self.type_id)
 			.field("fields", &sorted_debug_map(&self.fields))
 			.finish()
 	}

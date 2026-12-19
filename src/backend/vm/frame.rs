@@ -1,6 +1,12 @@
 use std::ops::{Index, IndexMut};
 
-use crate::{backend::vm::values::FuncData, collections::NonMaxU32};
+use crate::{
+	backend::vm::{
+		error::{ErrCode, VmErr},
+		values::FuncData,
+	},
+	collections::NonMaxU32,
+};
 
 use super::values::Value;
 #[derive(Debug)]
@@ -89,5 +95,21 @@ impl<const MAX: usize> CallStack<MAX> {
 	}
 	pub fn peek_mut(&mut self) -> Option<&mut Frame> {
 		self.inner.last_mut()
+	}
+	pub fn expect_frame(&self, location: usize) -> Result<&Frame, VmErr> {
+		let Some(frame) = self.peek() else {
+			return Err(ErrCode::ExpectedStackFrame.into_vmerr(location));
+		};
+		Ok(frame)
+	}
+	pub fn expect_frame_mut(&mut self, location: usize) -> Result<&mut Frame, VmErr> {
+		let Some(frame) = self.peek_mut() else {
+			return Err(ErrCode::ExpectedStackFrame.into_vmerr(location));
+		};
+		Ok(frame)
+	}
+	pub fn has_private_access(&self, type_id: NonMaxU32, origin: usize) -> Result<bool, VmErr> {
+		let frame = self.expect_frame(origin)?;
+		Ok(frame.parent_class.is_some_and(|parent| parent == type_id))
 	}
 }

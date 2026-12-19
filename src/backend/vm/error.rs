@@ -140,24 +140,18 @@ impl From<Object> for Type {
 			Object::Class(_) => Type::Class,
 			Object::List(_) => Type::List,
 			Object::Native(obj) => Type::Custom(obj.get_typename().to_owned()),
-			Object::Instance(obj) => match obj.name {
-				Some(name) => Type::Custom(format!("<instance#{}>", name)),
-				None => Type::Custom(format!("<instance#anon>")),
-			},
+			Object::Instance(obj) => Type::Custom(obj.to_string()),
 		}
 	}
 }
 impl From<&Object> for Type {
 	fn from(value: &Object) -> Self {
 		match value {
+			Object::String(_) => Type::String,
 			Object::Class(_) => Type::Class,
 			Object::List(_) => Type::List,
-			Object::String(_) => Type::String,
 			Object::Native(obj) => Type::Custom(obj.get_typename().to_owned()),
-			Object::Instance(obj) => match obj.name {
-				Some(name) => Type::Custom(format!("<instance#{}>", name)),
-				None => Type::Custom(format!("<instance#anon>")),
-			},
+			Object::Instance(obj) => Type::Custom(obj.to_string()),
 		}
 	}
 }

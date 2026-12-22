@@ -5,9 +5,9 @@ use crate::{
 	utils::compact_iter_debug,
 };
 
-use crate::collections::NonMaxU32;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::fmt::{Debug, Display, Write};
+use variant_name::VariantName;
 
 #[derive(Deserialize, Serialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
@@ -71,17 +71,78 @@ impl Debug for ByteCode<'_> {
 
 impl Display for ByteCode<'_> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		if self.ops.is_empty() {
-			write!(f, "0 | ")?;
-			return Ok(());
-		}
+		let mut max = 0;
+		let line_num_len = format!("{}", self.ops.len()).len();
+		let mut arg_cursor = 0usize;
+		let mut lines = Vec::with_capacity(self.ops.len());
 		for (index, op) in self.ops.iter().enumerate() {
-			writeln!(f, "{index:<2} | {op}")?;
+			let op_text = format!("{op}");
+			let mut line = String::new();
+			write!(
+				&mut line,
+				"{index:>pad$} │ {op_text}",
+				pad = line_num_len + 1
+			)?;
+			let mut instruction_len = op_text.len();
+			if op.has_arguments() {
+				let arg = self.op_args[arg_cursor];
+				let arg_text = format!(" {arg}");
+				line += &arg_text;
+				instruction_len += arg_text.len();
+				match *op {
+					OpCode::LoadConst => {
+						let value = &self.const_pool[arg as usize];
+						let mut debug_value = String::new();
+						value.lang_debug_fmt(&mut debug_value, &self.object_pool)?;
+						let comment = format!(" // {debug_value}");
+						instruction_len += comment.len();
+						write!(&mut line, "{}", ansii_green(comment))?;
+					}
+					OpCode::RefSetProperty | OpCode::SetProperty | OpCode::GetProperty => {
+						let value = SymbolId::new(arg.try_into().expect("Invalid symbol id"))
+							.expect("Invalid symbol id");
+						let name = &self.symbol_pool[value];
+						let comment = format!(" //{name}");
+						instruction_len += comment.len();
+						write!(&mut line, "{}", ansii_green(comment))?;
+					}
+					_ => {}
+				}
+				arg_cursor += 1;
+			}
+			if instruction_len > max {
+				max = instruction_len + 1;
+			}
+			lines.push(line);
+		}
+		let pipe = "─".repeat(max.max(11));
+		writeln!(f, "────{pipe}")?;
+		writeln!(f, "ByteCode output:")?;
+		writeln!(f, "────{pipe}")?;
+		writeln!(f, "local_count: {}", self.local_count)?;
+		writeln!(f, "global_count: {}", self.global_count)?;
+		let start_seperator = {
+			let number_len = format!("{index:<pad$}|", pad = line_num_len + 1, index = 0).len();
+			let start = "─".repeat(number_len);
+			format!("{start}┬{pipe}")
+		};
+		writeln!(f, "{start_seperator}")?;
+		if self.ops.is_empty() {
+			return write!(f, "0 │ ");
+		}
+
+		for line in lines {
+			writeln!(f, "{line}")?;
 		}
 		Ok(())
 	}
 }
-#[derive(Clone, Debug, Copy, PartialEq, Eq, Deserialize, Serialize)]
+
+fn ansii_green(value: impl ToString) -> String {
+	let value = value.to_string();
+	format!("\x1b[0;92m{value}\x1b[0m")
+}
+#[derive(Clone, Debug, Copy, PartialEq, Eq, Deserialize, Serialize, VariantName)]
 #[repr(u8)]
 pub enum OpCode {
 	NoOp = 0,
@@ -129,8 +190,11 @@ pub enum OpCode {
 	Index,
 	IndexMut,
 	MakeList,
+	#[name = "setprop"]
 	SetProperty,
+	#[name = "refsetprop"]
 	RefSetProperty,
+	#[name = "getprop"]
 	GetProperty,
 	NewInstance,
 	CallMethodN,
@@ -164,11 +228,18 @@ impl OpCode {
 }
 impl Display for OpCode {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let mut string_repr = format!("{self:?}");
-		string_repr.make_ascii_lowercase();
-		string_repr = string_repr.replace('(', " ");
-		string_repr = string_repr.replace(")", "");
-		write!(f, "{}", string_repr)
+		match self {
+			OpCode::SetProperty | OpCode::GetProperty | OpCode::RefSetProperty => {
+				write!(f, "{}", self.variant_name())
+			}
+			others => {
+				let mut string_repr = format!("{others:?}");
+				string_repr.make_ascii_lowercase();
+				string_repr = string_repr.replace('(', " ");
+				string_repr = string_repr.replace(")", "");
+				write!(f, "{}", string_repr)
+			}
+		}
 	}
 }
 

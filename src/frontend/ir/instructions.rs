@@ -14,8 +14,9 @@ use crate::{
 	utils::compact_iter_debug,
 };
 use serde::{Deserialize, Serialize};
+use variant_name::VariantName;
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, VariantName)]
 #[repr(u8)]
 pub enum IrNode {
 	#[default]
@@ -59,10 +60,14 @@ pub enum IrNode {
 	Index,
 	IndexMut,
 	MakeList(usize),
+	#[name = "getprop"]
 	GetProperty(SymbolId),
+	#[name = "setprop"]
 	SetProperty(SymbolId),
 	/// Sets a property without popping the class
+	#[name = "refsetprop"]
 	RefSetProperty(SymbolId),
+
 	NewInstance,
 	CallMethod(u8, SymbolId),
 }
@@ -74,9 +79,10 @@ impl Display for IrNode {
 			IrNode::Push(lit) => write!(f, "push {}", lit),
 			IrNode::SetNull => write!(f, "setnull"),
 			IrNode::SwapWith(value) => write!(f, "swapwith {value}"),
-			IrNode::SetProperty(id) => write!(f, "setprop {id}"),
-			IrNode::GetProperty(id) => write!(f, "getprop {id}"),
-			IrNode::RefSetProperty(id) => write!(f, "refsetprop {id}"),
+			IrNode::SetProperty(id) | IrNode::GetProperty(id) | IrNode::RefSetProperty(id) => {
+				write!(f, "{tag} {id}", tag = self.variant_name())
+			}
+
 			others => {
 				let mut string_repr = format!("{others:?}");
 				string_repr.make_ascii_lowercase();

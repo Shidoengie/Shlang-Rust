@@ -35,10 +35,13 @@ pub enum Value {
 	ObjectRef(usize),
 }
 impl Value {
-	pub fn lang_debug_fmt(&self, f: &mut impl Write) -> std::fmt::Result {
+	pub fn lang_debug_fmt(&self, f: &mut impl Write, objects: &[Object]) -> std::fmt::Result {
 		match self {
 			Self::Bool(v) => write!(f, "{v}"),
-			Self::ObjectRef(v) => write!(f, "<object@{v}>"),
+			Self::ObjectRef(v) => match objects.get(*v) {
+				Some(Object::String(string)) => write!(f, "{:?}", string.as_str()),
+				_ => write!(f, "<object@{v}>"),
+			},
 			Self::Int(v) => write!(f, "{v}i"),
 			Self::Float(v) => write!(f, "{v}f"),
 
@@ -336,12 +339,24 @@ pub enum Object {
 }
 #[cfg(test)]
 mod tests {
-	use super::FuncData;
+	use super::{FuncData, Object, StringObj, Value};
 
 	#[test]
 	fn test_funcdata_packing() {
 		let data = FuncData::new(20, 2);
 		assert_eq!(data.get_local_count(), 20);
 		assert!(data.get_param_count() == 2);
+	}
+
+	#[test]
+	fn test_lang_debug_fmt_string() {
+		let objects = [Object::String(StringObj::from("hello\n"))];
+		let mut output = String::new();
+
+		Value::ObjectRef(0)
+			.lang_debug_fmt(&mut output, &objects)
+			.unwrap();
+
+		assert_eq!(output, "\"hello\\n\"");
 	}
 }

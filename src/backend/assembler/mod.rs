@@ -4,8 +4,7 @@ use crate::collections::NonMaxU32;
 
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
-use crate::frontend::ir::instructions::IrNode;
-use crate::frontend::ir::{codegen::Ir, instructions::IrLiteral};
+use crate::frontend::ir::instructions::{Ir, IrLiteral, IrNode};
 use crate::hashmap;
 use crate::symbols::SymbolId;
 use std::collections::HashMap;

@@ -5,7 +5,8 @@ use crate::{
 			nodes::{Ast, Program},
 			parser::Parser,
 		},
-		ir::codegen::{IRgen, Ir},
+		ir::codegen::IRgen,
+		ir::instructions::Ir,
 		lexemes::{
 			lexer::Lexer,
 			tokens::{Token, TokenEq, TokenType},
@@ -82,10 +83,7 @@ impl Compiler {
 			}
 		})
 	}
-	pub fn resolve<'b>(
-		&mut self,
-		input: &'b str,
-	) -> Result<ResolvedAst<'b>, Box<dyn LangError>> {
+	pub fn resolve<'b>(&mut self, input: &'b str) -> Result<ResolvedAst<'b>, Box<dyn LangError>> {
 		let parsed = self.parse(input)?;
 		let mut nameres = NameRes::new(&mut self.file_store);
 		let resolved = nameres
@@ -125,10 +123,7 @@ impl Compiler {
 			})
 			.map_err(|err| Box::new(err) as Box<dyn LangError>)
 	}
-	pub fn compile_expr<'b>(
-		&mut self,
-		input: &'b str,
-	) -> Result<Ir<'b>, Box<dyn LangError>> {
+	pub fn compile_expr<'b>(&mut self, input: &'b str) -> Result<Ir<'b>, Box<dyn LangError>> {
 		let resolved = self.resolve_expr(input)?;
 		IRgen::generate_expr(resolved)
 			.inspect_err(|err| {

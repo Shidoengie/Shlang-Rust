@@ -1,13 +1,5 @@
 mod error;
-use serde::{Deserialize, Serialize};
-use std::{
-	collections::HashMap,
-	fmt::{Debug, Display},
-};
-fn ansii_green(value: impl ToString) -> String {
-	let value = value.to_string();
-	return format!("\x1b[0;92m{value}\x1b[0m");
-}
+use std::collections::HashMap;
 
 pub use error::GenErr;
 
@@ -24,8 +16,7 @@ use crate::{
 		opkind::*,
 	},
 	lang_errors::{ErrorBox, ToErrorBox},
-	symbols::{FieldKey, SymbolArray, SymbolId},
-	utils::compact_iter_debug,
+	symbols::{FieldKey, SymbolId},
 };
 
 pub type Result<T = ()> = std::result::Result<T, ErrorBox<GenErr>>;
@@ -56,72 +47,6 @@ impl From<BinaryOp> for Op {
 			Bin::Lesser => Op::Lesser,
 			Bin::LesserOrEqual => Op::LesserEq,
 		}
-	}
-}
-#[derive(Deserialize, Serialize)]
-#[serde(bound(deserialize = "'de: 'a"))]
-pub struct Ir<'a> {
-	pub file_id: crate::collections::FileId,
-	pub ops: Vec<Op>,
-	pub globals: Vec<IrLiteral>,
-	pub span_map: SpanMap,
-	pub global_count: usize,
-	pub local_count: u16,
-	pub symbol_pool: SymbolArray<'a>,
-}
-impl Debug for Ir<'_> {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("Ir")
-			.field("file_id", &self.file_id)
-			.field("span_map", &self.span_map)
-			.field("global_count", &self.global_count)
-			.field("local_count", &self.local_count)
-			.field("symbol_pool", &self.symbol_pool)
-			.field("globals", &self.globals)
-			.finish()?;
-		write!(f, " = ")?;
-		compact_iter_debug(f, self.ops.iter())?;
-		f.write_str("\n")
-	}
-}
-impl Display for Ir<'_> {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let mut out = String::new();
-		let mut max = 0;
-		let line_num_len = format!("{}", self.ops.len()).len();
-		for (index, op) in self.ops.iter().enumerate() {
-			let mut line = format!("{index:>pad$} │ {op}", pad = line_num_len + 1);
-			match op {
-				IrNode::GetProperty(prop) | IrNode::SetProperty(prop) => {
-					let name = &self.symbol_pool[*prop];
-					line += &ansii_green(format!(" //{name}"))
-				}
-				_ => {}
-			}
-			let len = format!("{op}").len();
-			if len > max {
-				max = len + 1;
-			}
-			out += &(line + "\n");
-		}
-		let pipe = "─".repeat(max.max(11));
-		writeln!(f, "────{pipe}")?;
-		writeln!(f, "Ir output:")?;
-		writeln!(f, "────{pipe}")?;
-		writeln!(f, "local_count: {}", self.local_count)?;
-		writeln!(f, "global_count: {}", self.global_count)?;
-		let start_seperator = {
-			let number_len = format!("{index:<pad$}|", pad = line_num_len + 1, index = 0).len();
-			let start = "─".repeat(number_len);
-			format!("{start}┬{pipe}")
-		};
-		writeln!(f, "{start_seperator}")?;
-		if self.ops.is_empty() {
-			write!(f, "0 │ ")?;
-		}
-
-		f.write_str(&out)?;
-		Ok(())
 	}
 }
 

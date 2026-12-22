@@ -139,7 +139,6 @@ impl<'a> StackVM<'a> {
 			if self.is_finished {
 				break;
 			}
-			dbg!(&self.values);
 			self.exec_op(*op)?;
 		}
 
@@ -251,10 +250,14 @@ impl<'a> StackVM<'a> {
 		self.values.push(objref);
 		self.value_map.push(self.ip);
 	}
-
+	/// This function exists for debugging purposes, as a centralised inc method,
+	/// makes it easier to pin down where arg_cursor, is being incremented
+	fn inc_arg_cursor(&mut self) {
+		self.arg_cursor += 1;
+	}
 	fn pop_index(&mut self) -> Result<usize> {
 		let oparg = std::mem::take(&mut self.op_args[self.arg_cursor]);
-		self.arg_cursor += 1;
+		self.inc_arg_cursor();
 		#[cfg(target_pointer_width = "32")]
 		if oparg > usize::MAX as u64 {
 			std::hint::cold_path::cold_path();
@@ -264,11 +267,12 @@ impl<'a> StackVM<'a> {
 	}
 	fn pop_arg(&mut self) -> u64 {
 		let oparg = std::mem::take(&mut self.op_args[self.arg_cursor]);
-		self.arg_cursor += 1;
+		self.inc_arg_cursor();
 		oparg
 	}
 	fn pop_symbolarg(&mut self) -> Result<SymbolId> {
-		let arg = self.pop_arg();
+		let arg = std::mem::take(&mut self.op_args[self.arg_cursor]);
+		self.inc_arg_cursor();
 		if arg > NonMaxU32::MAX.get() as u64 {
 			Err(ErrCode::Unspecified(format!(
 				"Invalid symbol id specified in instruction argument."
@@ -874,6 +878,7 @@ impl<'a> StackVM<'a> {
 			}
 		};
 		let _result = result.map_err(|err| VmErr::new(self.ip, err))?;
+
 		Ok(())
 	}
 }
@@ -971,6 +976,7 @@ impl<'a> StackVM<'a> {
 			}
 			_ => todo!(),
 		}
+		self.inc_ip();
 		Ok(())
 	}
 	fn prop_from_name(&self, target: IndexOrigin<&Object>, name: SymbolId) -> Result<Value> {
@@ -1010,6 +1016,7 @@ impl<'a> StackVM<'a> {
 				.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip))?;
 		}
 		self.push(value);
+		self.inc_ip();
 		Ok(())
 	}
 }

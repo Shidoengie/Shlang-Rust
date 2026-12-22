@@ -191,7 +191,7 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 }
 dyn_clone::clone_trait_object!(NativeTrait);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NativeFunction(u64);
 
 impl NativeFunction {

@@ -17,7 +17,7 @@ pub use objects::*;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
 pub enum Value {
 	#[default]
 	Undefined,
@@ -27,6 +27,7 @@ pub enum Value {
 	Bool(bool),
 	Function {
 		address: usize,
+
 		data: FuncData,
 	},
 	#[serde(skip)]
@@ -221,7 +222,7 @@ impl From<Function> for Value {
 	}
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 pub struct FuncData(u32);
 impl FuncData {
 	pub const fn new(local_count: u16, param_count: u8) -> Self {

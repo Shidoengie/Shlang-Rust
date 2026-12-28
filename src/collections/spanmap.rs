@@ -1,4 +1,8 @@
-use std::{fmt::Debug, ops::Index};
+use std::{
+	collections::{HashMap, HashSet},
+	fmt::Debug,
+	ops::Index,
+};
 
 use crate::collections::spans::{IntoSpanned, Span, Spanned};
 use serde::{Deserialize, Serialize};

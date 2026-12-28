@@ -8,6 +8,7 @@ use crate::{
 };
 
 pub mod assembler;
+pub mod bytes;
 pub mod instructions;
 pub mod vm;
 #[derive(Debug, Default)]
@@ -40,10 +41,7 @@ impl Runtime {
 			..self
 		}
 	}
-	pub fn assemble<'b>(
-		&mut self,
-		input: &'b str,
-	) -> Result<ByteCode<'b>, Box<dyn LangError>> {
+	pub fn assemble<'b>(&mut self, input: &'b str) -> Result<ByteCode<'b>, Box<dyn LangError>> {
 		let ir = self.compiler.compile(input)?;
 
 		Ok(Assembler::assemble(ir))

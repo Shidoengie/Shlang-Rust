@@ -15,7 +15,6 @@ impl Display for SymbolId {
 		write!(f, "sym#{}", self.0)
 	}
 }
-
 impl SymbolId {
 	/// Creates a symbol ID without checking that the value is valid.
 	///
@@ -29,6 +28,7 @@ impl SymbolId {
 		Some(Self(id))
 	}
 }
+
 impl fmt::Debug for SymbolId {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		if self.0 > unsafe { NonMaxU32::new_unchecked(99999999) } && f.alternate() {
@@ -43,6 +43,11 @@ impl fmt::Debug for SymbolId {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct SymbolArray<'a> {
 	inner: Box<[&'a str]>,
+}
+impl SymbolArray<'_> {
+	pub(crate) fn get(&self, id: SymbolId) -> Option<&str> {
+		self.inner.get(id.0.get() as usize).copied()
+	}
 }
 impl fmt::Debug for SymbolArray<'_> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

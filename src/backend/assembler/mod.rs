@@ -1,7 +1,9 @@
 #[cfg(test)]
 mod tests;
+
 use crate::collections::NonMaxU32;
 
+use super::bytes::ByteRepr;
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
 use crate::frontend::ir::instructions::{Ir, IrLiteral, IrNode};
@@ -10,8 +12,7 @@ use crate::symbols::SymbolId;
 use std::collections::HashMap;
 pub struct Assembler {
 	label_map: HashMap<String, usize>,
-	ops: Vec<OpCode>,
-	op_arguments: Vec<u64>,
+	ops: Vec<u8>,
 	const_pool: Vec<Value>,
 	object_pool: Vec<Object>,
 	index_map: Vec<Option<usize>>,
@@ -29,7 +30,6 @@ impl Assembler {
 			label_map: HashMap::new(),
 			ops: vec![],
 			const_pool: vec![],
-			op_arguments: vec![],
 			index_map: vec![],
 			object_pool: vec![],
 		}
@@ -62,7 +62,6 @@ impl Assembler {
 		ByteCode {
 			file_id: ir.file_id,
 			ops: std::mem::take(&mut self.ops).into_boxed_slice(),
-			op_args: std::mem::take(&mut self.op_arguments).into_boxed_slice(),
 			const_pool: std::mem::take(&mut self.const_pool).into_boxed_slice(),
 			object_pool: std::mem::take(&mut self.object_pool).into_boxed_slice(),
 			span_map,
@@ -92,20 +91,18 @@ impl Assembler {
 		let value = self.literal_to_value(lit);
 		let idx = self.const_pool.len();
 		self.const_pool.push(value);
-		self.op_arguments.push(idx as u64);
+		self.push_arg(idx);
 	}
 
 	fn push_opcode(&mut self, op: OpCode) {
-		self.ops.push(op);
+		self.ops.push(op as u8);
 	}
-
-	fn push_op(&mut self, op: OpCode, arg: u64) {
-		self.ops.push(op);
-		self.op_arguments.push(arg);
+	fn push_arg(&mut self, arg: impl ByteRepr) {
+		arg.write_bytes(&mut self.ops);
 	}
-	fn push_usize_op(&mut self, op: OpCode, arg: usize) {
-		self.ops.push(op);
-		self.op_arguments.push(arg as u64);
+	fn push_op(&mut self, op: OpCode, arg: impl ByteRepr) {
+		self.push_opcode(op);
+		self.push_arg(arg);
 	}
 	fn assemble_node(&mut self, node: IrNode) {
 		let code = match node {
@@ -145,7 +142,7 @@ impl Assembler {
 			}
 			IrNode::NotBranch(label) => {
 				let address = self.get_label_address(&label);
-				self.push_usize_op(OpCode::NotBranch, address);
+				self.push_op(OpCode::NotBranch, address);
 				return;
 			}
 			IrNode::Add => OpCode::Add,
@@ -184,7 +181,7 @@ impl Assembler {
 				3 => OpCode::Call3,
 				4 => OpCode::Call4,
 				n => {
-					self.push_op(OpCode::CallN, n as u64);
+					self.push_op(OpCode::CallN, n);
 					return;
 				}
 			},
@@ -196,39 +193,37 @@ impl Assembler {
 					3 => OpCode::CallMethod3,
 					4 => OpCode::CallMethod4,
 					_ => {
-						self.push_op(OpCode::CallMethodN, CallMethodArgs { id, arity }.into());
+						self.push_op(OpCode::CallMethodN, CallMethodArgs { id, arity });
 						return;
 					}
 				};
 				self.push_opcode(op);
-				self.push_symbol(id);
+				self.push_arg(id);
 				return;
 			}
 			IrNode::GetProperty(prop) => {
 				self.push_opcode(OpCode::GetProperty);
-				self.push_symbol(prop);
+				self.push_arg(prop);
 				return;
 			}
 			IrNode::SetProperty(prop) => {
 				self.push_opcode(OpCode::SetProperty);
-				self.push_symbol(prop);
+				self.push_arg(prop);
 				return;
 			}
 			IrNode::RefSetProperty(prop) => {
 				self.push_opcode(OpCode::RefSetProperty);
-				self.push_symbol(prop);
+				self.push_arg(prop);
 				return;
 			}
 			IrNode::MakeList(list) => {
-				self.push_usize_op(OpCode::MakeList, list);
+				self.push_op(OpCode::MakeList, list);
 				return;
 			}
 		};
-		self.ops.push(code);
+		self.push_opcode(code);
 	}
-	fn push_symbol(&mut self, symbol: SymbolId) {
-		self.op_arguments.push(symbol.0.get() as u64);
-	}
+
 	fn literal_to_value(&mut self, literal: IrLiteral) -> Value {
 		match literal {
 			IrLiteral::Null => Value::Null,

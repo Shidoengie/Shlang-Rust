@@ -3,7 +3,6 @@ pub mod filestore;
 pub mod nonmax;
 pub mod spanmap;
 pub mod spans;
-
 use core::fmt;
 use std::{collections::HashMap, hash::Hash};
 

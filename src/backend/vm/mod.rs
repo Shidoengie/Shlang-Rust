@@ -7,6 +7,7 @@ mod tests;
 pub mod values;
 use crate::{
 	backend::{
+		bytes::ByteRepr,
 		instructions::*,
 		vm::{
 			builtins::get_builtins,
@@ -15,6 +16,7 @@ use crate::{
 		},
 	},
 	collections::NonMaxU32,
+	size_of,
 	symbols::{FieldKey, SymbolArray, SymbolId},
 };
 use object_heap::*;
@@ -84,9 +86,7 @@ impl<T> From<(T, usize)> for IndexOrigin<T> {
 pub struct StackVM<'a> {
 	/// Instruction pointer
 	ip: usize,
-	proc: Box<[OpCode]>,
-	op_args: Box<[u64]>,
-	arg_cursor: usize,
+	proc: Box<[u8]>,
 	call_stack: CallStack,
 	is_finished: bool,
 	objects: ObjectHeap,
@@ -114,14 +114,12 @@ impl<'a> StackVM<'a> {
 		new_globals.resize(bytecode.global_count.into(), Value::Undefined);
 		let mut vm = Self {
 			ip: 0,
-			arg_cursor: 0,
 			objects: ObjectHeap::from(bytecode.object_pool),
 			is_finished: false,
 			call_stack: CallStack::new(),
 			values: vec![],
 			value_map: vec![],
 			proc: bytecode.ops,
-			op_args: bytecode.op_args,
 			globals: new_globals.into_boxed_slice(),
 			const_pool: bytecode.const_pool,
 			symbol_pool: bytecode.symbol_pool,
@@ -139,7 +137,10 @@ impl<'a> StackVM<'a> {
 			if self.is_finished {
 				break;
 			}
-			self.exec_op(*op)?;
+			let Some(op) = OpCode::from_repr(*op) else {
+				return Err(ErrCode::InvalidOffset.into_vmerr(self.ip));
+			};
+			self.exec_op(op)?;
 		}
 
 		Ok(())
@@ -151,8 +152,12 @@ impl<'a> StackVM<'a> {
 	fn stop(&mut self) {
 		self.is_finished = true;
 	}
-	fn inc_ip(&mut self) {
-		self.ip += 1
+	fn inc_ip(&mut self) -> Result {
+		let Some(op) = OpCode::from_repr(*&self.proc[self.ip]) else {
+			return Err(ErrCode::InvalidOffset.into_vmerr(self.ip));
+		};
+		self.ip += 1 + op.argument_size();
+		Ok(())
 	}
 	fn expect_frame(&self) -> Result<&Frame> {
 		self.call_stack.expect_frame(self.ip)
@@ -250,42 +255,28 @@ impl<'a> StackVM<'a> {
 		self.values.push(objref);
 		self.value_map.push(self.ip);
 	}
-	/// This function exists for debugging purposes, as a centralised inc method,
-	/// makes it easier to pin down where arg_cursor, is being incremented
-	fn inc_arg_cursor(&mut self) {
-		self.arg_cursor += 1;
+	fn get_index(&self) -> usize {
+		const ARG_SIZE: usize = size_of!(u64);
+		let slice: &[u8; ARG_SIZE] = &self.proc[self.ip + 1..self.ip + 1 + ARG_SIZE]
+			.try_into()
+			.unwrap();
+		usize::from_le_bytes(*slice)
 	}
-	fn pop_index(&mut self) -> Result<usize> {
-		let oparg = std::mem::take(&mut self.op_args[self.arg_cursor]);
-		self.inc_arg_cursor();
-		#[cfg(target_pointer_width = "32")]
-		if oparg > usize::MAX as u64 {
-			std::hint::cold_path::cold_path();
-			return Err(ErrCode::InvalidStackIndex.into_vmerr(self.ip));
-		}
-		Ok(oparg as usize)
+
+	fn get_bytearg(&self) -> u8 {
+		self.proc[self.ip + 1]
 	}
-	fn pop_arg(&mut self) -> u64 {
-		let oparg = std::mem::take(&mut self.op_args[self.arg_cursor]);
-		self.inc_arg_cursor();
-		oparg
-	}
-	fn pop_symbolarg(&mut self) -> Result<SymbolId> {
-		let arg = std::mem::take(&mut self.op_args[self.arg_cursor]);
-		self.inc_arg_cursor();
-		if arg > NonMaxU32::MAX.get() as u64 {
-			Err(ErrCode::Unspecified(format!(
-				"Invalid symbol id specified in instruction argument."
-			))
-			.into_vmerr(self.ip))
-		} else {
-			Ok(unsafe { SymbolId::new_unchecked(arg as u32) })
-		}
+	fn get_symbolarg(&self) -> SymbolId {
+		const ARG_SIZE: usize = size_of!(SymbolId);
+		let slice: &[u8; ARG_SIZE] = &self.proc[self.ip + 1..self.ip + 1 + ARG_SIZE]
+			.try_into()
+			.unwrap();
+		SymbolId::read_bytes(slice).unwrap()
 	}
 }
 impl StackVM<'_> {
 	fn exec_branch(&mut self, jump_if_true: bool) -> Result {
-		let position = self.pop_index()?;
+		let position = self.get_index();
 		let cond = self.pop_raw()?;
 		let Value::Bool(b) = cond.value else {
 			type_err!(Type::Bool, cond);
@@ -299,7 +290,7 @@ impl StackVM<'_> {
 	}
 
 	fn exec_store_global(&mut self) -> Result {
-		let index = self.pop_index()?;
+		let index = self.get_index();
 		let val = self.pop()?;
 		let slot = self
 			.globals
@@ -311,7 +302,7 @@ impl StackVM<'_> {
 	}
 
 	fn exec_swap_with(&mut self) -> Result {
-		let index = self.pop_index()?;
+		let index = self.get_index();
 		let value = self.load_const(index);
 		if let Some(cur) = self.values.last_mut() {
 			*cur = value;
@@ -333,7 +324,7 @@ impl StackVM<'_> {
 	}
 
 	fn exec_loadglobal(&mut self) -> Result {
-		let index = self.pop_index()?;
+		let index = self.get_index();
 		// Using .get() for safe access in case of invalid index from codegen
 		let val = self
 			.globals
@@ -938,7 +929,7 @@ impl<'a> StackVM<'a> {
 }
 impl<'a> StackVM<'a> {
 	fn exec_set_prop(&mut self, pops: bool) -> Result {
-		let name = self.pop_symbolarg()?;
+		let name = self.get_symbolarg();
 		let (target, value) = if pops {
 			self.pop_pair_raw()?
 		} else {
@@ -1006,7 +997,7 @@ impl<'a> StackVM<'a> {
 		return Ok(prop);
 	}
 	fn exec_get_prop(&mut self) -> Result {
-		let name = self.pop_symbolarg()?;
+		let name = self.get_symbolarg();
 		let target = self.pop_raw()?;
 		let target = self.object_from_value(target)?;
 		let value = self.prop_from_name(target, name)?;
@@ -1028,7 +1019,7 @@ impl<'a> StackVM<'a> {
 				Ok(())
 			}
 			OpCode::LoadConst => {
-				let args = self.pop_index()?;
+				let args = self.get_index();
 				self.push_const(args);
 				self.inc_ip();
 				Ok(())
@@ -1042,7 +1033,7 @@ impl<'a> StackVM<'a> {
 				Ok(())
 			}
 			OpCode::Goto => {
-				let position = self.pop_index()?;
+				let position = self.get_index();
 				self.ip = position;
 				Ok(())
 			}
@@ -1092,17 +1083,14 @@ impl<'a> StackVM<'a> {
 			OpCode::Call3 => self.exec_call(3),
 			OpCode::Call4 => self.exec_call(4),
 
-			OpCode::CallN => {
-				let args = self.pop_arg() as u8;
-				self.exec_call(args)
-			}
+			OpCode::CallN => self.exec_call(self.get_bytearg()),
 			OpCode::LoadGlobal => self.exec_loadglobal(),
 			OpCode::LoadLocal => {
-				let args = self.pop_index()?;
+				let args = self.get_index();
 				self.load_local(args)
 			}
 			OpCode::StoreLocal => {
-				let args = self.pop_index()?;
+				let args = self.get_index();
 				self.store_local(args)
 			}
 			OpCode::Ret => self.exec_ret(),
@@ -1117,7 +1105,7 @@ impl<'a> StackVM<'a> {
 				Ok(())
 			}
 			OpCode::MakeList => {
-				let len = self.pop_index()?;
+				let len = self.get_index();
 				let chunk = self.pop_chunk(len);
 				self.push_object(ListObject(chunk));
 				self.inc_ip();

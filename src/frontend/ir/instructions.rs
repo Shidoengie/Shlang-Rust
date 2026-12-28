@@ -14,9 +14,9 @@ use crate::{
 	utils::compact_iter_debug,
 };
 use serde::{Deserialize, Serialize};
-use variant_name::VariantName;
+use strum::AsRefStr;
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, VariantName)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, AsRefStr)]
 #[repr(u8)]
 pub enum IrNode {
 	#[default]
@@ -60,12 +60,12 @@ pub enum IrNode {
 	Index,
 	IndexMut,
 	MakeList(usize),
-	#[name = "getprop"]
+	#[strum(serialize = "getprop")]
 	GetProperty(SymbolId),
-	#[name = "setprop"]
+	#[strum(serialize = "setprop")]
 	SetProperty(SymbolId),
 	/// Sets a property without popping the class
-	#[name = "refsetprop"]
+	#[strum(serialize = "refsetprop")]
 	RefSetProperty(SymbolId),
 
 	NewInstance,
@@ -80,7 +80,7 @@ impl Display for IrNode {
 			IrNode::SetNull => write!(f, "setnull"),
 			IrNode::SwapWith(value) => write!(f, "swapwith {value}"),
 			IrNode::SetProperty(id) | IrNode::GetProperty(id) | IrNode::RefSetProperty(id) => {
-				write!(f, "{tag} {id}", tag = self.variant_name())
+				write!(f, "{tag} {id}", tag = self.as_ref())
 			}
 
 			others => {

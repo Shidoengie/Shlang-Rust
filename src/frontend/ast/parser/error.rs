@@ -22,7 +22,7 @@ impl LangError for ErrorBox<ParseError> {
 				MsgBuilder::build_err("Unexpected field expression", self.span)
 					.with_err_label(format!(
 						"This {} expression is not allowed here.",
-						node.variant_name()
+						node.as_ref()
 					))
 					.with_note("Only declarations are allowed.")
 					.get_inner()

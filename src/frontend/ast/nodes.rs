@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use variant_name::VariantName;
+use strum::AsRefStr;
 
 use crate::collections::{FileId, sorted_debug_map, spans::*};
 use crate::frontend::opkind::{BinaryOp, UnaryOp};
@@ -60,7 +60,7 @@ impl Debug for Program<'_> {
 		Ok(())
 	}
 }
-#[derive(Clone, PartialEq, VariantName, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, AsRefStr, Deserialize, Serialize)]
 pub enum Node {
 	Null,
 	Bool(bool),

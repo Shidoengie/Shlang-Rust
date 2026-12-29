@@ -21,7 +21,7 @@ use crate::{
 
 pub type Result<T = ()> = std::result::Result<T, ErrorBox<GenErr>>;
 fn bail_fn<T>(err: GenErr, span: Span, file_id: FileId) -> Result<T> {
-	return Err(err.to_errorbox(span, file_id));
+	Err(err.to_errorbox(span, file_id))
 }
 macro_rules! bail {
 	($($reason:tt)*) => {
@@ -744,9 +744,9 @@ impl IRgen {
 				}
 			}
 			RNode::ForLoop {
-				loop_var,
-				list,
-				block,
+				loop_var: _,
+				list: _,
+				block: _,
 			} => todo!(),
 		};
 		Ok(())

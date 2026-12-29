@@ -138,7 +138,7 @@ impl OpCode {
 				let arg = u8::read_bytes_at(buffer, offset + 1).unwrap();
 				format!("{arg:?}")
 			}
-			_ => format!(""),
+			_ => String::new(),
 		}
 	}
 }

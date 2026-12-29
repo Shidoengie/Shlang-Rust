@@ -108,11 +108,11 @@ impl WholeValue {
 pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 	fn call_native_method(
 		&mut self,
-		name: &str,
-		data: Vec<Value>,
-		ctx: &StackVM,
+		_name: &str,
+		_data: Vec<Value>,
+		_ctx: &StackVM,
 	) -> NativeFuncResult {
-		return Err(NativeCallError::MethodNotFound);
+		Err(NativeCallError::MethodNotFound)
 	}
 	#[allow(unused_variables)]
 	fn lang_get(&mut self, name: &str, ctx: &StackVM) -> Option<Value> {
@@ -122,7 +122,7 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 	fn get_typename(&self) -> &'static str {
 		std::any::type_name::<Self>()
 	}
-	fn lang_index(&self, key: Value, ctx: &StackVM) -> NativeFuncResult<WholeValue> {
+	fn lang_index(&self, _key: Value, _ctx: &StackVM) -> NativeFuncResult<WholeValue> {
 		ErrCode::UnsupportedOperation {
 			op: "[x]".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
@@ -131,8 +131,8 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 	}
 	fn lang_index_mut(
 		&mut self,
-		key: Value,
-		value: NativeValue<'_>,
+		_key: Value,
+		_value: NativeValue<'_>,
 	) -> NativeFuncResult<Option<WholeValue>> {
 		ErrCode::UnsupportedOperation {
 			op: "x[y] = z".to_string(),
@@ -140,42 +140,42 @@ pub trait NativeTrait: std::fmt::Debug + Any + dyn_clone::DynClone {
 		}
 		.into()
 	}
-	fn lang_add(&self, value: Value, ctx: &StackVM) -> OperatorResult {
+	fn lang_add(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x + y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_sub(&self, value: Value, ctx: &StackVM) -> OperatorResult {
+	fn lang_sub(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x - y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_mult(&self, value: Value, ctx: &StackVM) -> OperatorResult {
+	fn lang_mult(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x * y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_div(&self, value: Value, ctx: &StackVM) -> OperatorResult {
+	fn lang_div(&self, _value: Value, _ctx: &StackVM) -> OperatorResult {
 		ErrCode::UnsupportedOperation {
 			op: "x / y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_eq(&self, value: Value, ctx: &StackVM) -> NFuncResult<bool> {
+	fn lang_eq(&self, _value: Value, _ctx: &StackVM) -> NFuncResult<bool> {
 		ErrCode::UnsupportedOperation {
 			op: "x == y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),
 		}
 		.into()
 	}
-	fn lang_ord(&self, value: Value, ctx: &StackVM) -> NFuncResult<Ordering> {
+	fn lang_ord(&self, _value: Value, _ctx: &StackVM) -> NFuncResult<Ordering> {
 		ErrCode::UnsupportedOperation {
 			op: "x > y; x < y; x <= y; x > y".to_string(),
 			target: Type::Custom(self.get_typename().to_owned()),

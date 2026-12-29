@@ -15,7 +15,7 @@ where
 	fn to_bytebuffer(&self) -> Vec<u8> {
 		let mut buffer = Vec::with_capacity(size_of_val(self));
 		self.write_bytes(&mut buffer);
-		return buffer;
+		buffer
 	}
 }
 
@@ -65,7 +65,7 @@ impl ByteRepr for usize {
 			std::hint::cold_path();
 			return Err(ErrorKind::InvalidInput.into());
 		}
-		return Ok(this as usize);
+		Ok(this as usize)
 	}
 }
 
@@ -89,7 +89,7 @@ impl ByteRepr for isize {
 			std::hint::cold_path();
 			return Err(ErrorKind::InvalidInput.into());
 		}
-		return Ok(this as isize);
+		Ok(this as isize)
 	}
 }
 impl ByteRepr for SymbolId {

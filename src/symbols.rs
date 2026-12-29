@@ -44,11 +44,7 @@ impl fmt::Debug for SymbolId {
 pub struct SymbolArray<'a> {
 	inner: Box<[&'a str]>,
 }
-impl SymbolArray<'_> {
-	pub(crate) fn get(&self, id: SymbolId) -> Option<&str> {
-		self.inner.get(id.0.get() as usize).copied()
-	}
-}
+
 impl fmt::Debug for SymbolArray<'_> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.write_str("SymbolArray ")?;

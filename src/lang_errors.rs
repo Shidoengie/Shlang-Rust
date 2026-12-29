@@ -112,7 +112,7 @@ pub struct MsgBuilder {
 impl MsgBuilder {
 	fn build_config() -> ariadne::Config {
 		ariadne::Config::default()
-			.with_style("error", Color::Red.foreground().into())
+			.with_style("error", Color::Red.foreground())
 			.with_underlines(true)
 	}
 	///Instances [`MsgBuilder`] with an error message

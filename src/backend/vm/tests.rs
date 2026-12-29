@@ -1,15 +1,6 @@
-use crate::{
-	backend::{
-		Runtime,
-		instructions::{ByteCode, OpCode},
-		vm::{
-			self,
-			values::{Field, FieldData, FieldKind, Instance, Object, Value},
-		},
-	},
-	collections::{FileId, NonMaxU32, SpanMap},
-	hashmap,
-	symbols::{SymbolId, SymbolSet},
+use crate::backend::{
+	Runtime,
+	vm::{self, values::Value},
 };
 
 use test_file_macro::test_file;

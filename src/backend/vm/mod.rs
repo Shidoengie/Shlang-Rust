@@ -63,7 +63,7 @@ macro_rules! impl_binary_op {
             }.into_vmerr($self.ip)),
         };
         $self.push(result);
-        $self.inc_ip();
+        $self.inc_ip()?;
         Ok(())
     }};
 }
@@ -111,7 +111,7 @@ impl<'a> StackVM<'a> {
 		// this is done so the builtins dont colide with the user defined globals
 		let mut new_globals = get_builtins();
 		new_globals.extend_from_slice(&bytecode.globals);
-		new_globals.resize(bytecode.global_count.into(), Value::Undefined);
+		new_globals.resize(bytecode.global_count, Value::Undefined);
 		let mut vm = Self {
 			ip: 0,
 			objects: ObjectHeap::from(bytecode.object_pool),
@@ -153,7 +153,7 @@ impl<'a> StackVM<'a> {
 		self.is_finished = true;
 	}
 	fn inc_ip(&mut self) -> Result {
-		let Some(op) = OpCode::from_repr(*&self.proc[self.ip]) else {
+		let Some(op) = OpCode::from_repr(self.proc[self.ip]) else {
 			return Err(ErrCode::InvalidOffset.into_vmerr(self.ip));
 		};
 		self.ip += 1 + op.argument_size();
@@ -189,12 +189,12 @@ impl<'a> StackVM<'a> {
 				}
 			}
 			value => {
-				let value = value.clone();
+				let value = *value;
 				self.push(value);
 			}
 		}
 
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn store_local(&mut self, id: usize) -> Result {
@@ -202,7 +202,7 @@ impl<'a> StackVM<'a> {
 		// Ensure the index exists before storing
 		let frame = self.expect_frame_mut()?;
 		frame[id] = val;
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn add_object(&mut self, obj: impl Into<Object>) -> Value {
@@ -284,7 +284,7 @@ impl StackVM<'_> {
 		if b == jump_if_true {
 			self.ip = position;
 		} else {
-			self.inc_ip();
+			self.inc_ip()?;
 		}
 		Ok(())
 	}
@@ -297,7 +297,7 @@ impl StackVM<'_> {
 			.get_mut(index)
 			.ok_or_else(|| ErrCode::InvalidStackIndex(index).into_vmerr(self.ip))?;
 		*slot = val;
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -309,7 +309,7 @@ impl StackVM<'_> {
 		} else {
 			self.push(value);
 		}
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -319,7 +319,7 @@ impl StackVM<'_> {
 		} else {
 			self.push(Value::Null);
 		}
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -336,7 +336,7 @@ impl StackVM<'_> {
 			return Err(ErrCode::UsedBeforeInit.into_vmerr(self.ip));
 		}
 		self.push(val);
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn load_const(&mut self, id: usize) -> Value {
@@ -427,8 +427,8 @@ impl<'a> StackVM<'a> {
 		}
 		if mem::discriminant(left) != mem::discriminant(right) {
 			return Err(ErrCode::MixedTypes {
-				first: left.clone().into(),
-				last: right.clone().into(),
+				first: (*left).into(),
+				last: (*right).into(),
 			}
 			.into_vmerr(self.ip));
 		}
@@ -507,7 +507,7 @@ impl<'a> StackVM<'a> {
 				.into_vmerr(self.ip));
 			}
 
-			Object::Instance(inst) => {
+			Object::Instance(_inst) => {
 				todo!()
 			}
 		};
@@ -535,7 +535,7 @@ impl<'a> StackVM<'a> {
 				.into_vmerr(self.ip));
 			}
 		}
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -581,7 +581,7 @@ impl<'a> StackVM<'a> {
 			}
 		};
 		self.push(result);
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn compare_object(&mut self, left: IndexOrigin<usize>, right: IndexOrigin) -> Result<Ordering> {
@@ -619,41 +619,41 @@ impl<'a> StackVM<'a> {
 		let (left, right) = self.pop_pair_raw()?;
 		let result = self.compare_value(&left, right)?.is_gt();
 		self.push(Value::Bool(result));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn exec_lesser(&mut self) -> Result {
 		let (left, right) = self.pop_pair_raw()?;
 		let result = self.compare_value(&left, right)?.is_lt();
 		self.push(Value::Bool(result));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn exec_greater_eq(&mut self) -> Result {
 		let (left, right) = self.pop_pair_raw()?;
 		let result = self.compare_value(&left, right)?.is_ge();
 		self.push(Value::Bool(result));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn exec_lesser_eq(&mut self) -> Result {
 		let (left, right) = self.pop_pair_raw()?;
 		let result = self.compare_value(&left, right)?.is_le();
 		self.push(Value::Bool(result));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
 	fn exec_and(&mut self) -> Result {
 		let (left, right) = self.get_bool_pair()?;
 		self.push(Value::Bool(left && right));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn exec_or(&mut self) -> Result {
 		let (left, right) = self.get_bool_pair()?;
 		self.push(Value::Bool(left || right));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn get_bool_pair(&mut self) -> Result<(bool, bool)> {
@@ -677,7 +677,7 @@ impl<'a> StackVM<'a> {
 			_ => false,
 		};
 		self.push(Value::Bool(result));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -724,7 +724,7 @@ impl<'a> StackVM<'a> {
 			}
 		};
 		self.push(result);
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -734,7 +734,7 @@ impl<'a> StackVM<'a> {
 			type_err!(Type::Bool, val, self.ip);
 		};
 		self.push(Value::Bool(!b));
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 
@@ -745,7 +745,7 @@ impl<'a> StackVM<'a> {
 		} else {
 			self.push(lhs);
 		}
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 }
@@ -764,7 +764,7 @@ impl<'a> StackVM<'a> {
 		match func.call(self, &args) {
 			Ok(res) => {
 				self.push(res);
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			Err(err) => match err {
@@ -967,12 +967,12 @@ impl<'a> StackVM<'a> {
 			}
 			_ => todo!(),
 		}
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 	fn prop_from_name(&self, target: IndexOrigin<&Object>, name: SymbolId) -> Result<Value> {
 		let (prop, has_priv_access) = match target.value {
-			Object::Native(native_trait) => todo!(),
+			Object::Native(_native_trait) => todo!(),
 			Object::Instance(instance) => {
 				let has_priv_access = self.can_access_private(instance.type_id)?;
 				(instance.fields.get(&name), has_priv_access)
@@ -994,7 +994,7 @@ impl<'a> StackVM<'a> {
 		let FieldKind::Property(prop) = prop.value else {
 			unspec_err!("tried to access a property instead of calling it", self.ip);
 		};
-		return Ok(prop);
+		Ok(prop)
 	}
 	fn exec_get_prop(&mut self) -> Result {
 		let name = self.get_symbolarg();
@@ -1007,7 +1007,7 @@ impl<'a> StackVM<'a> {
 				.ok_or(ErrCode::InvalidObjectRef(id).into_vmerr(self.ip))?;
 		}
 		self.push(value);
-		self.inc_ip();
+		self.inc_ip()?;
 		Ok(())
 	}
 }
@@ -1015,13 +1015,13 @@ impl<'a> StackVM<'a> {
 	fn exec_op(&mut self, op: OpCode) -> Result<()> {
 		match op {
 			OpCode::NoOp => {
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::LoadConst => {
 				let args = self.get_index();
 				self.push_const(args);
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::Pop => {
@@ -1029,7 +1029,7 @@ impl<'a> StackVM<'a> {
 				if let Value::ObjectRef(id) = val {
 					self.objects.dec_ref(id);
 				}
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::Goto => {
@@ -1044,14 +1044,14 @@ impl<'a> StackVM<'a> {
 			OpCode::Flush => {
 				self.values.clear();
 				self.value_map.clear();
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::FlushNull => {
 				self.values.clear();
 				self.value_map.clear();
 				self.push(Value::Null);
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 
@@ -1096,19 +1096,19 @@ impl<'a> StackVM<'a> {
 			OpCode::Ret => self.exec_ret(),
 			OpCode::Index => {
 				self.exec_index()?;
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::IndexMut => {
 				self.exec_index_mut()?;
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::MakeList => {
 				let len = self.get_index();
 				let chunk = self.pop_chunk(len);
 				self.push_object(ListObject(chunk));
-				self.inc_ip();
+				self.inc_ip()?;
 				Ok(())
 			}
 			OpCode::GetProperty => self.exec_get_prop(),

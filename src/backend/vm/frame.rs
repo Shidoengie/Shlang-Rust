@@ -1,10 +1,7 @@
 use std::ops::{Index, IndexMut};
 
 use crate::{
-	backend::vm::{
-		error::{ErrCode, VmErr},
-		values::FuncData,
-	},
+	backend::vm::error::{ErrCode, VmErr},
 	collections::NonMaxU32,
 };
 
@@ -33,7 +30,7 @@ impl Frame {
 			locals: vec![Value::Undefined; local_count as usize].into_boxed_slice(),
 		}
 	}
-	pub fn new_instance_frame(address: usize, parent_class: NonMaxU32, ret_address: usize) -> Self {
+	pub fn new_instance_frame(_address: usize, parent_class: NonMaxU32, _ret_address: usize) -> Self {
 		Self {
 			parent_class: Some(parent_class),
 			address: 0,
@@ -53,7 +50,7 @@ impl Frame {
 	}
 	pub fn set_values(&mut self, list: &[Value]) {
 		for (i, val) in list.iter().enumerate() {
-			self.locals[i] = val.clone();
+			self.locals[i] = *val;
 		}
 	}
 }

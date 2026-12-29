@@ -2,7 +2,6 @@ use core::fmt;
 use std::{
 	collections::HashMap,
 	fmt::{Debug, Display},
-	num::NonZeroU32,
 };
 
 use crate::{
@@ -259,5 +258,5 @@ impl Display for Ir<'_> {
 }
 fn ansii_green(value: impl ToString) -> String {
 	let value = value.to_string();
-	return format!("\x1b[0;92m{value}\x1b[0m");
+	format!("\x1b[0;92m{value}\x1b[0m")
 }

@@ -59,7 +59,7 @@ impl NativeTrait for ListObject {
 		let Some(val) = self.0.get(key) else {
 			return ErrCode::IndexOutOfBounds.into();
 		};
-		Ok(val.clone().into())
+		Ok((*val).into())
 	}
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -108,9 +108,9 @@ impl From<String> for StringObj {
 impl NativeTrait for StringObj {
 	fn call_native_method(
 		&mut self,
-		name: &str,
-		data: Vec<Value>,
-		ctx: &StackVM,
+		_name: &str,
+		_data: Vec<Value>,
+		_ctx: &StackVM,
 	) -> NativeFuncResult {
 		todo!()
 	}
@@ -150,7 +150,7 @@ impl NativeTrait for StringObj {
 			return ErrCode::IndexOutOfBounds.into();
 		};
 		let content = StringObj::from(ch);
-		return Ok(Object::String(content).into());
+		Ok(Object::String(content).into())
 	}
 	fn lang_add(&self, value: Value, ctx: &StackVM) -> OperatorResult {
 		let content = Self::from_value(value, ctx)?;

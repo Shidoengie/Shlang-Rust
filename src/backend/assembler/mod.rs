@@ -1,14 +1,12 @@
 #[cfg(test)]
 mod tests;
 
-use crate::collections::NonMaxU32;
 
 use super::bytes::ByteRepr;
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
 use crate::frontend::ir::instructions::{Ir, IrLiteral, IrNode};
 use crate::hashmap;
-use crate::symbols::SymbolId;
 use std::collections::HashMap;
 pub struct Assembler {
 	label_map: HashMap<String, usize>,
@@ -271,7 +269,7 @@ impl Assembler {
 				}
 				let obj = Value::ObjectRef(self.object_pool.len());
 				self.object_pool.push(res.into());
-				return obj;
+				obj
 			}
 			_ => todo!(),
 		}

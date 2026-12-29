@@ -4,10 +4,9 @@ use crate::{
 	size_of,
 	symbols::{SymbolArray, SymbolId},
 };
-
 use serde::{Deserialize, Serialize};
 use std::{
-	fmt::{Debug, Display, Write},
+	fmt::{self, Debug, Display, Write},
 	io,
 };
 use strum::{AsRefStr, FromRepr};
@@ -115,11 +114,11 @@ impl OpCode {
 			| Self::Branch
 			| Self::NotBranch
 			| Self::MakeList => {
-				let arg = usize::read_bytes_at(buffer, offset + 1).unwrap();
+				let arg = usize::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg:?}")
 			}
 			Self::GetProperty | Self::SetProperty | Self::RefSetProperty => {
-				let arg = SymbolId::read_bytes_at(buffer, offset + 1).unwrap();
+				let arg = SymbolId::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg}")
 			}
 			Self::CallMethod
@@ -127,15 +126,15 @@ impl OpCode {
 			| Self::CallMethod2
 			| Self::CallMethod3
 			| Self::CallMethod4 => {
-				let arg = SymbolId::read_bytes_at(buffer, offset + 1).unwrap();
+				let arg = SymbolId::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg}")
 			}
 			Self::CallMethodN => {
-				let arg = CallMethodArgs::read_bytes_at(buffer, offset + 1).unwrap();
+				let arg = CallMethodArgs::read_bytes_at(buffer, offset).unwrap();
 				format!("{}, {}", arg.id, arg.arity)
 			}
 			Self::CallN => {
-				let arg = u8::read_bytes_at(buffer, offset + 1).unwrap();
+				let arg = u8::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg:?}")
 			}
 			_ => String::new(),
@@ -144,7 +143,7 @@ impl OpCode {
 }
 
 impl Display for OpCode {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			OpCode::SetProperty | OpCode::GetProperty | OpCode::RefSetProperty => {
 				write!(f, "{}", self.as_ref())
@@ -200,156 +199,159 @@ pub struct ByteCode<'a> {
 	pub symbol_pool: SymbolArray<'a>,
 }
 impl Debug for ByteCode<'_> {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("ByteCode")
-			.field("file_id", &self.file_id)
-			.field("span_map", &self.span_map)
-			.field("global_count", &self.global_count)
-			.field("local_count", &self.local_count)
-			.field("globals", &self.globals)
-			.field("const_pool", &self.const_pool)
-			.field("symbol_pool", &self.symbol_pool)
-			.field("object_pool", &self.object_pool)
-			.finish()?;
-		write!(f, " = ")?;
-		let mut op_cursor = 0usize;
-		f.write_str("{\n")?;
-
-		while let Some(op) = self.ops.get(op_cursor) {
-			let op = OpCode::from_repr(*op).unwrap();
-			write!(f, "    {op:?}")?;
-			if !op.has_arguments() {
-				f.write_str(",\n")?;
-				op_cursor += 1;
-				continue;
-			}
-
-			let arg = op.fmt_debug_arg(&self.ops, op_cursor);
-			write!(f, "({arg}),")?;
-			match op {
-				OpCode::LoadConst => {
-					let arg = usize::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-					let value = &self.const_pool[arg];
-					write!(f, " // {value:?}")?;
-				}
-				OpCode::RefSetProperty | OpCode::SetProperty | OpCode::GetProperty => {
-					let value = SymbolId::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-					let name = &self.symbol_pool[value];
-					write!(f, " // {name}")?;
-				}
-				OpCode::CallMethod
-				| OpCode::CallMethod1
-				| OpCode::CallMethod2
-				| OpCode::CallMethod3
-				| OpCode::CallMethod4 => {
-					let value = SymbolId::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-					let name = &self.symbol_pool[value];
-					write!(f, " // {name}")?;
-				}
-				OpCode::CallMethodN => {
-					let args = CallMethodArgs::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-					let name = &self.symbol_pool[args.id];
-					write!(f, " // {name}, arity {}", args.arity)?;
-				}
-				_ => {}
-			}
-
-			op_cursor += 1 + op.argument_size();
-			f.write_str("\n")?;
-		}
-		f.write_str("}")
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		ByteCodePrinter::new(self, true).fmt(f)
 	}
 }
 
 impl Display for ByteCode<'_> {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let mut max = 0;
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		ByteCodePrinter::new(self, false).fmt(f)
+	}
+}
 
-		let line_num_len = format!("{}", self.ops.len()).len();
-		let mut lines = Vec::with_capacity(self.ops.len());
-		let mut op_cursor = 0usize;
-		while let Some(op) = self.ops.get(op_cursor) {
-			let op = OpCode::from_repr(*op).unwrap();
-			let op_text = format!("{op}");
-			let mut line = String::new();
-			write!(
-				&mut line,
-				"{op_cursor:>pad$} │ {op_text}",
-				pad = line_num_len + 1
-			)?;
-			let mut instruction_len = op_text.len();
-			if op.has_arguments() {
-				let arg_text = format!(" {}", op.fmt_debug_arg(&self.ops, op_cursor));
-				line += &arg_text;
-				instruction_len += arg_text.len();
-				match op {
-					OpCode::LoadConst => {
-						let arg = usize::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-						let value = &self.const_pool[arg];
-						let mut debug_value = String::new();
-						value.lang_debug_fmt(&mut debug_value, &self.object_pool)?;
-						let comment = format!(" // {debug_value}");
-						instruction_len += comment.len();
-						write!(&mut line, "{}", ansii_green(comment))?;
-					}
-					OpCode::RefSetProperty | OpCode::SetProperty | OpCode::GetProperty => {
-						let value = SymbolId::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-						let name = &self.symbol_pool[value];
-						let comment = format!(" //{name}");
-						instruction_len += comment.len();
-						write!(&mut line, "{}", ansii_green(comment))?;
-					}
-					OpCode::CallMethod
-					| OpCode::CallMethod1
-					| OpCode::CallMethod2
-					| OpCode::CallMethod3
-					| OpCode::CallMethod4 => {
-						let value = SymbolId::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-						let name = &self.symbol_pool[value];
-						let comment = format!(" //{name}");
-						instruction_len += comment.len();
-						write!(&mut line, "{}", ansii_green(comment))?;
-					}
-					OpCode::CallMethodN => {
-						let args = CallMethodArgs::read_bytes_at(&self.ops, op_cursor + 1).unwrap();
-						let name = &self.symbol_pool[args.id];
-						let comment = format!(" //{name}, arity {}", args.arity);
-						instruction_len += comment.len();
-						write!(&mut line, "{}", ansii_green(comment))?;
-					}
-					_ => {}
-				}
-			}
-			if instruction_len > max {
-				max = instruction_len + 1;
-			}
-			lines.push(line);
-			op_cursor += 1 + op.argument_size();
+pub struct ByteCodePrinter<'a> {
+	bytecode: &'a ByteCode<'a>,
+	cursor: usize,
+	max_op_len: usize,
+	num_padding: usize,
+	is_debug: bool,
+}
+impl<'a> ByteCodePrinter<'a> {
+	pub fn new(bytecode: &'a ByteCode<'a>, is_debug: bool) -> Self {
+		Self {
+			bytecode,
+			cursor: 0,
+			max_op_len: 11,
+			is_debug,
+			num_padding: bytecode.ops.len().to_string().len() + 1,
 		}
-		let pipe = "─".repeat(max.max(11));
+	}
+	fn fmt_arg_meaning(&self, op: OpCode) -> String {
+		match op {
+			OpCode::LoadConst if self.is_debug => {
+				let arg = usize::read_bytes_at(&self.bytecode.ops, self.cursor).unwrap();
+				let value = &self.bytecode.const_pool[arg];
+				return format!("{value:?}");
+			}
+			OpCode::LoadConst => {
+				let arg = usize::read_bytes_at(&self.bytecode.ops, self.cursor).unwrap();
+				let value = &self.bytecode.const_pool[arg];
+				let mut debug_value = String::new();
+				value
+					.lang_debug_fmt(&mut debug_value, &self.bytecode.object_pool)
+					.expect("failed to write");
+				return debug_value;
+			}
+
+			OpCode::RefSetProperty | OpCode::SetProperty | OpCode::GetProperty => {
+				let value = SymbolId::read_bytes_at(&self.bytecode.ops, self.cursor).unwrap();
+				let name = &self.bytecode.symbol_pool[value];
+				return name.to_owned();
+			}
+			OpCode::CallMethod
+			| OpCode::CallMethod1
+			| OpCode::CallMethod2
+			| OpCode::CallMethod3
+			| OpCode::CallMethod4 => {
+				let value = SymbolId::read_bytes_at(&self.bytecode.ops, self.cursor).unwrap();
+				let name = &self.bytecode.symbol_pool[value];
+				return name.to_owned();
+			}
+			OpCode::CallMethodN => {
+				let args = CallMethodArgs::read_bytes_at(&self.bytecode.ops, self.cursor).unwrap();
+				let name = &self.bytecode.symbol_pool[args.id];
+				return format!("{name}, arity {}", args.arity);
+			}
+			_ => String::new(),
+		}
+	}
+	fn fmt_op(&mut self, op: OpCode) -> String {
+		if !op.has_arguments() {
+			if self.is_debug {
+				return format!("{op:?},");
+			} else {
+				return format!("{op},");
+			}
+		}
+		let raw_arg = op.fmt_debug_arg(&self.bytecode.ops, self.cursor);
+		let arg_meaning = self.fmt_arg_meaning(op);
+		let arg_meaning = if arg_meaning.is_empty() {
+			arg_meaning
+		} else if self.is_debug {
+			format!(" // {arg_meaning}")
+		} else {
+			ansii_green(format!(" // {arg_meaning}"))
+		};
+		if self.is_debug {
+			return format!("{op:?}({raw_arg}),{arg_meaning}");
+		}
+		format!("{op} {raw_arg}{arg_meaning}",)
+	}
+	pub fn fmt_debug(&mut self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("ByteCode")
+			.field("file_id", &self.bytecode.file_id)
+			.field("span_map", &self.bytecode.span_map)
+			.field("global_count", &self.bytecode.global_count)
+			.field("local_count", &self.bytecode.local_count)
+			.field("globals", &self.bytecode.globals)
+			.field("const_pool", &self.bytecode.const_pool)
+			.field("symbol_pool", &self.bytecode.symbol_pool)
+			.field("object_pool", &self.bytecode.object_pool)
+			.finish()?;
+		write!(f, " = ")?;
+		f.write_str("{\n")?;
+		while let Some(op) = self.bytecode.ops.get(self.cursor) {
+			let op = OpCode::from_repr(*op).unwrap();
+			self.cursor += 1;
+			write!(f, "    {op}", op = self.fmt_op(op))?;
+			f.write_str("\n")?;
+			self.cursor += op.argument_size();
+		}
+
+		f.write_str("}")?;
+		Ok(())
+	}
+	pub fn fmt(mut self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		if self.is_debug {
+			return self.fmt_debug(f);
+		}
+		let mut lines = String::new();
+		while let Some(op) = self.bytecode.ops.get(self.cursor) {
+			let op = OpCode::from_repr(*op).unwrap();
+			self.cursor += 1;
+			let op_text = self.fmt_op(op);
+			lines += &format!(
+				"{op_cursor:>pad$} │ {op_text}\n",
+				pad = self.num_padding,
+				op_cursor = self.cursor
+			);
+			if op_text.len() > self.max_op_len {
+				self.max_op_len = op_text.len() + 1;
+			}
+			self.cursor += op.argument_size();
+		}
+		let pipe = "─".repeat(self.max_op_len);
 		writeln!(f, "────{pipe}")?;
 		writeln!(f, "ByteCode output:")?;
 		writeln!(f, "────{pipe}")?;
-		writeln!(f, "local_count: {}", self.local_count)?;
-		writeln!(f, "global_count: {}", self.global_count)?;
+		writeln!(f, "local_count: {}", self.bytecode.local_count)?;
+		writeln!(f, "global_count: {}", self.bytecode.global_count)?;
 		let start_seperator = {
-			let number_len = format!("{index:<pad$}|", pad = line_num_len + 1, index = 0).len();
+			let number_len = format!("{index:<pad$}|", pad = self.num_padding, index = 0).len();
 			let start = "─".repeat(number_len);
 			format!("{start}┬{pipe}")
 		};
 		writeln!(f, "{start_seperator}")?;
-		if self.ops.is_empty() {
-			return write!(f, "0 │ ");
+		if self.bytecode.ops.is_empty() {
+			write!(f, "0 │ ")?;
+		} else {
+			f.write_str(&lines)?;
 		}
 
-		for line in lines {
-			writeln!(f, "{line}")?;
-		}
 		Ok(())
 	}
 }
-
-fn ansii_green(value: impl ToString) -> String {
-	let value = value.to_string();
+fn ansii_green(value: impl Display) -> String {
 	format!("\x1b[0;92m{value}\x1b[0m")
 }

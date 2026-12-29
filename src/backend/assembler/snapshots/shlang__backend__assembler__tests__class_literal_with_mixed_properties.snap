@@ -6,10 +6,6 @@ info: assembler
 ---
 ByteCode {
     file_id: FileId(0),
-    op_args: [
-        0,
-        4,
-    ],
     span_map: SpanMap {},
     global_count: 5,
     local_count: 0,

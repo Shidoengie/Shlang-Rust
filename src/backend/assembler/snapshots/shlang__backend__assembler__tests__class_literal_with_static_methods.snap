@@ -6,12 +6,6 @@ info: assembler
 ---
 ByteCode {
     file_id: FileId(0),
-    op_args: [
-        0,
-        4,
-        1,
-        2,
-    ],
     span_map: SpanMap {
         0..1 = Span[47,49],
         0..2 = Span[40,46],

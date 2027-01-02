@@ -16,6 +16,7 @@ Program {
     file_id: FileId(Anon),
 } = BinaryNode {
     kind: Multiply,
+    operator_span: 3:4,
     left: FieldAccess {
         target: Var(SymbolId(4))[0:1],
         requested: Property(

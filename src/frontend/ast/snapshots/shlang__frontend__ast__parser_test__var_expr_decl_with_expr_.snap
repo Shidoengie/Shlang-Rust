@@ -16,8 +16,10 @@ Program {
     file_id: FileId(Anon),
 } = Decl::SymbolId(4) = BinaryNode {
     kind: Add,
+    operator_span: 11:12,
     left: BinaryNode {
         kind: Add,
+        operator_span: 9:10,
         left: Int(1)[8:9],
         right: Int(2)[10:11],
     }[8:11],

@@ -18,6 +18,7 @@ Program {
     Result(
         BinaryNode {
             kind: Add,
+            operator_span: 24:25,
             left: Int(1)[23:24],
             right: Var(SymbolId(4))[25:26],
         },

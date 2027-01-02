@@ -14,14 +14,19 @@ Program {
     file_id: FileId(Anon),
 } = BinaryNode {
     kind: Or,
+    operator_span: 19:21,
     left: BinaryNode {
         kind: And,
+        operator_span: 12:15,
         left: BinaryNode {
             kind: Subtract,
+            operator_span: 5:6,
             left: BinaryNode {
                 kind: Add,
+                operator_span: 3:4,
                 left: BinaryNode {
                     kind: Multiply,
+                    operator_span: 1:2,
                     left: Int(1)[0:1],
                     right: Int(2)[2:3],
                 }[0:3],
@@ -29,8 +34,10 @@ Program {
             }[0:5],
             right: BinaryNode {
                 kind: Modulo,
+                operator_span: 9:10,
                 left: BinaryNode {
                     kind: Divide,
+                    operator_span: 7:8,
                     left: Int(2)[6:7],
                     right: Int(2)[8:9],
                 }[6:9],
@@ -41,19 +48,25 @@ Program {
     }[0:18],
     right: BinaryNode {
         kind: IsEqual,
+        operator_span: 27:28,
         left: BinaryNode {
             kind: IsDifferent,
+            operator_span: 24:25,
             left: Int(10)[22:24],
             right: Int(1)[26:27],
         }[22:27],
         right: BinaryNode {
             kind: GreaterOrEqual,
+            operator_span: 37:38,
             left: BinaryNode {
                 kind: Greater,
+                operator_span: 35:36,
                 left: BinaryNode {
                     kind: LesserOrEqual,
+                    operator_span: 32:33,
                     left: BinaryNode {
                         kind: Lesser,
+                        operator_span: 30:31,
                         left: Int(2)[29:30],
                         right: Int(4)[31:32],
                     }[29:32],

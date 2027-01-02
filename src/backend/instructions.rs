@@ -46,9 +46,8 @@ pub enum OpCode {
 	/// Halts program execution
 	Exit,
 	Ret,
-
 	/// Pops a function out of the current stack, their arguments, then calling it
-	Call,
+	Call, //u8
 	Call0,
 	Call1,
 	Call2,
@@ -66,12 +65,12 @@ pub enum OpCode {
 	#[strum(serialize = "getprop")]
 	GetProperty, //u32
 	NewInstance,
-	CallMethod, //Symbolid + u8
-	CallMethod0,
-	CallMethod1,
-	CallMethod2,
-	CallMethod3,
-	CallMethod4,
+	CallMethod,  //Symbolid + u8
+	CallMethod0, // Symbolid
+	CallMethod1, // Symbolid
+	CallMethod2, // Symbolid
+	CallMethod3, // Symbolid
+	CallMethod4, // Symbolid
 }
 
 impl OpCode {
@@ -107,16 +106,19 @@ impl OpCode {
 		match self {
 			Self::LoadConst
 			| Self::SwapWith
-			| Self::LoadLocal
-			| Self::StoreLocal
-			| Self::LoadGlobal
-			| Self::StoreGlobal
 			| Self::Goto
 			| Self::Branch
 			| Self::NotBranch
 			| Self::MakeList => {
 				let arg = usize::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg:?}")
+			}
+			Self::LoadLocal | Self::StoreLocal => {
+				u16::read_bytes_at(buffer, offset).unwrap().to_string()
+			}
+
+			Self::LoadGlobal | Self::StoreGlobal => {
+				u32::read_bytes_at(buffer, offset).unwrap().to_string()
 			}
 			Self::GetProperty | Self::SetProperty | Self::RefSetProperty => {
 				let arg = SymbolId::read_bytes_at(buffer, offset).unwrap();
@@ -305,7 +307,12 @@ impl<'a> ByteCodePrinter<'a> {
 		while let Some(op) = self.bytecode.ops.get(self.cursor) {
 			let op = OpCode::from_repr(*op).unwrap();
 			self.cursor += 1;
-			write!(f, "    {op}", op = self.fmt_op(op))?;
+			write!(
+				f,
+				"    {cursor}: {op}",
+				op = self.fmt_op(op),
+				cursor = self.cursor - 1
+			)?;
 			f.write_str("\n")?;
 			self.cursor += op.argument_size();
 		}

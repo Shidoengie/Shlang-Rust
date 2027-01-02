@@ -24,6 +24,7 @@ Program {
             Branch {
                 condition: BinaryNode {
                     kind: Lesser,
+                    operator_span: 36:37,
                     left: Int(19)[33:35],
                     right: Int(9)[38:39],
                 }[33:39],

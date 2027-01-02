@@ -7,8 +7,8 @@ info: assembler
 ByteCode {
     file_id: FileId(0),
     span_map: SpanMap {
-        0..1 = Span[19,21],
-        3..5 = Span[10,23],
+        0..9 = Span[19,21],
+        15..29 = Span[10,23],
     },
     global_count: 5,
     local_count: 0,
@@ -48,15 +48,15 @@ ByteCode {
                         ),
                     },
                 },
-                ctor_adress: 3,
+                ctor_adress: 15,
             },
         ),
     ],
 } = {
-    LoadConst(0), // ObjectRef(0)
-    StoreGlobal(4),
-    Exit,
-    LoadConst(1), // Int(10)
-    RefSetProperty(sym#5), // a
-    Ret,
+    0: LoadConst(0), // ObjectRef(0)
+    9: StoreGlobal(4),
+    14: Exit,
+    15: LoadConst(1), // Int(10)
+    24: RefSetProperty(sym#5), // a
+    29: Ret,
 }

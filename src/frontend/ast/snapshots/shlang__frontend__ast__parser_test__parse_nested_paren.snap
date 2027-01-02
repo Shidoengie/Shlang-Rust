@@ -14,13 +14,16 @@ Program {
     file_id: FileId(Anon),
 } = BinaryNode {
     kind: Add,
+    operator_span: 6:7,
     left: BinaryNode {
         kind: Add,
+        operator_span: 3:4,
         left: Int(1)[2:3],
         right: Int(2)[4:5],
     }[2:5],
     right: BinaryNode {
         kind: Add,
+        operator_span: 9:10,
         left: Int(1)[8:9],
         right: Int(2)[10:11],
     }[8:11],

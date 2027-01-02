@@ -44,6 +44,7 @@ Program {
             block: [
                 Decl(readonly)::SymbolId(8) = BinaryNode {
                     kind: Multiply,
+                    operator_span: 65:66,
                     left: FieldAccess {
                         target: SelfValue[58:62],
                         requested: Property(

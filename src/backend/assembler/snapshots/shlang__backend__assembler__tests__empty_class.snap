@@ -29,13 +29,13 @@ ByteCode {
                     SymbolId(4),
                 ),
                 fields: {},
-                ctor_adress: 3,
+                ctor_adress: 15,
             },
         ),
     ],
 } = {
-    LoadConst(0), // ObjectRef(0)
-    StoreGlobal(4),
-    Exit,
-    Ret,
+    0: LoadConst(0), // ObjectRef(0)
+    9: StoreGlobal(4),
+    14: Exit,
+    15: Ret,
 }

@@ -14,6 +14,7 @@ Program {
     file_id: FileId(Anon),
 } = BinaryNode {
     kind: Add,
+    operator_span: 2:3,
     left: Unary(
         Not,
         Int(0)[1:2],

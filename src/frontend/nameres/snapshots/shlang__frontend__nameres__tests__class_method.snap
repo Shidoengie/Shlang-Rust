@@ -67,6 +67,7 @@ ResolvedAst {
             },
         }[10:104],
     ],
+    proc_span: 0:104,
     global_count: 5,
     local_count: 0,
     symbol_pool: SymbolArray {

@@ -6,7 +6,12 @@ info: assembler
 ---
 ByteCode {
     file_id: FileId(0),
-    span_map: SpanMap {},
+    span_map: SpanMap {
+        0..9 = Span[10,30],
+        9..14 = Span[10,30],
+        14..15 = Span[29,30],
+        15..16 = Span[10,30],
+    },
     global_count: 5,
     local_count: 0,
     globals: [],

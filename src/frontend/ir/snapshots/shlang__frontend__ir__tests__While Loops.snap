@@ -6,11 +6,6 @@ info: ir_expr
 ---
 Ir {
     file_id: FileId(0),
-    span_map: SpanMap {
-        1..2 = Span[6,10],
-        3..5 = Span[11,21],
-        0..7 = Span[6,12],
-    },
     global_count: 4,
     local_count: 0,
     symbol_pool: SymbolArray {
@@ -21,12 +16,12 @@ Ir {
     },
     globals: [],
 } = [
-    Label("loop_start@0"),
-    Push(Bool(true)),
-    Branch("loop_end@0"),
-    Goto("loop_end@0"),
-    FlushNull,
-    Goto("loop_start@0"),
-    Label("loop_end@0"),
-    Stop,
+  Label(loop_start@0)[6:12],
+    Push(Bool(true))[6:10],
+    Branch(loop_end@0)[6:12],
+    Goto(loop_end@0)[14:19],
+    FlushNull[11:21],
+    Goto(loop_start@0)[6:12],
+  Label(loop_end@0)[6:12],
+    Stop[11:12],
 ]

@@ -30,7 +30,11 @@ impl Frame {
 			locals: vec![Value::Undefined; local_count as usize].into_boxed_slice(),
 		}
 	}
-	pub fn new_instance_frame(_address: usize, parent_class: NonMaxU32, _ret_address: usize) -> Self {
+	pub fn new_instance_frame(
+		_address: usize,
+		parent_class: NonMaxU32,
+		_ret_address: usize,
+	) -> Self {
 		Self {
 			parent_class: Some(parent_class),
 			address: 0,
@@ -39,13 +43,13 @@ impl Frame {
 		}
 	}
 	/// Gets a local variable from a given index
-	pub fn get(&self, index: usize) -> Option<&Value> {
-		self.locals.get(index)
+	pub fn get(&self, index: u16) -> Option<&Value> {
+		self.locals.get(index as usize)
 	}
-	pub fn get_mut(&mut self, index: usize) -> Option<&mut Value> {
-		self.locals.get_mut(index)
+	pub fn get_mut(&mut self, index: u16) -> Option<&mut Value> {
+		self.locals.get_mut(index as usize)
 	}
-	pub fn set(&mut self, index: usize, value: Value) {
+	pub fn set(&mut self, index: u16, value: Value) {
 		self[index] = value;
 	}
 	pub fn set_values(&mut self, list: &[Value]) {
@@ -54,15 +58,15 @@ impl Frame {
 		}
 	}
 }
-impl Index<usize> for Frame {
+impl Index<u16> for Frame {
 	type Output = Value;
-	fn index(&self, index: usize) -> &Self::Output {
-		&self.locals[index]
+	fn index(&self, index: u16) -> &Self::Output {
+		&self.locals[index as usize]
 	}
 }
-impl IndexMut<usize> for Frame {
-	fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-		&mut self.locals[index]
+impl IndexMut<u16> for Frame {
+	fn index_mut(&mut self, index: u16) -> &mut Self::Output {
+		&mut self.locals[index as usize]
 	}
 }
 #[derive(Debug)]

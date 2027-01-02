@@ -5,6 +5,7 @@ use super::bytes::ByteRepr;
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
 use crate::frontend::ir::instructions::{Ir, IrLiteral, IrNode};
+use crate::collections::{SpanMap, Spanned};
 use crate::hashmap;
 use crate::size_of;
 use std::collections::HashMap;
@@ -44,7 +45,6 @@ pub struct Assembler {
 	const_pool: Vec<Value>,
 	object_pool: Vec<Object>,
 
-	index_map: Vec<i32>,
 }
 
 impl Default for Assembler {
@@ -59,7 +59,6 @@ impl Assembler {
 			label_map: HashMap::new(),
 			ops: vec![],
 			const_pool: vec![],
-			index_map: vec![],
 			object_pool: vec![],
 		}
 	}
@@ -73,7 +72,8 @@ impl Assembler {
 	}
 
 	pub fn assemble_proc<'a>(&mut self, ir: Ir<'a>) -> ByteCode<'a> {
-		self.build_label_map(&ir.ops);
+		let mut span_map = SpanMap::new();
+		self.build_label_map(&ir.ops, &mut span_map);
 
 		let globals = ir
 			.globals
@@ -81,13 +81,12 @@ impl Assembler {
 			.map(|lit| self.literal_to_value(lit))
 			.collect();
 
-		for node in ir.ops {
-			if let IrNode::Label(_) = node {
+		for spanned in ir.ops {
+			if let IrNode::Label(_) = spanned.item {
 				continue;
 			}
-			self.assemble_node(node);
+			self.assemble_node(spanned.item);
 		}
-		let span_map = ir.span_map.remap_op_ranges(&self.index_map);
 		ByteCode {
 			file_id: ir.file_id,
 			ops: std::mem::take(&mut self.ops).into_boxed_slice(),
@@ -101,16 +100,16 @@ impl Assembler {
 		}
 	}
 
-	fn build_label_map(&mut self, ops: &[IrNode]) {
+	fn build_label_map(&mut self, ops: &[Spanned<IrNode>], span_map: &mut SpanMap) {
 		let mut output_offset = 0;
-		for node in ops {
-			match node {
+		for spanned in ops {
+			match &spanned.item {
 				IrNode::Label(name) => {
 					self.label_map.insert(name.clone(), output_offset);
-					self.index_map.push(-1);
 				}
 				node => {
-					self.index_map.push(node.argument_size() as i32);
+					let stop = output_offset + node.instruction_size();
+					span_map.push(output_offset, stop, spanned.span);
 					output_offset += node.instruction_size();
 				}
 			}

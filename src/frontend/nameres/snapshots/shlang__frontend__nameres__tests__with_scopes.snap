@@ -30,6 +30,7 @@ ResolvedAst {
             }[5:12],
         }[5:12],
     ],
+    proc_span: 0:12,
     global_count: 5,
     local_count: 0,
     symbol_pool: SymbolArray {

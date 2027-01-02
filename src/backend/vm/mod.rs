@@ -165,12 +165,12 @@ impl<'a> StackVM<'a> {
 	fn expect_frame_mut(&mut self) -> Result<&mut Frame> {
 		self.call_stack.expect_frame_mut(self.ip)
 	}
-	fn load_local(&mut self, id: usize) -> Result {
+	fn load_local(&mut self, id: u16) -> Result {
 		let index = self.ip;
 		let val = self
 			.expect_frame_mut()?
 			.get(id)
-			.ok_or(ErrCode::InvalidStackIndex(id).into_vmerr(index))?;
+			.ok_or(ErrCode::InvalidStackIndex(id as usize).into_vmerr(index))?;
 		match val {
 			Value::Undefined => return Err(ErrCode::UsedBeforeInit.into_vmerr(index)),
 			Value::ObjectRef(id) => {
@@ -197,7 +197,7 @@ impl<'a> StackVM<'a> {
 		self.inc_ip()?;
 		Ok(())
 	}
-	fn store_local(&mut self, id: usize) -> Result {
+	fn store_local(&mut self, id: u16) -> Result {
 		let val = self.pop()?;
 		// Ensure the index exists before storing
 		let frame = self.expect_frame_mut()?;
@@ -255,15 +255,49 @@ impl<'a> StackVM<'a> {
 		self.values.push(objref);
 		self.value_map.push(self.ip);
 	}
-	fn get_index(&self) -> usize {
-		const ARG_SIZE: usize = size_of!(u64);
-		let slice: &[u8; ARG_SIZE] = &self.proc[self.ip + 1..self.ip + 1 + ARG_SIZE]
-			.try_into()
-			.unwrap();
-		usize::from_le_bytes(*slice)
-	}
 
+	#[cfg(debug_assertions)]
+	fn get_opcode(&self) -> OpCode {
+		OpCode::from_repr(self.proc[self.ip]).unwrap()
+	}
+	fn get_index(&self) -> usize {
+		#[cfg(debug_assertions)]
+		if self.get_opcode().argument_size() != usize::BYTE_WIDTH {
+			panic!(
+				"Due to sheer stupidity the author used the wrong function to obtain the instructions arguments.\nInstruction: {}",
+				self.get_opcode()
+			)
+		}
+		usize::read_bytes_at(&self.proc, self.ip + 1).unwrap()
+	}
+	fn get_u32_arg(&self) -> u32 {
+		#[cfg(debug_assertions)]
+		if self.get_opcode().argument_size() != u32::BYTE_WIDTH {
+			panic!(
+				"Due to sheer stupidity the author used the wrong function to obtain the instructions arguments.\nInstruction: {}",
+				self.get_opcode()
+			)
+		}
+		u32::read_bytes_at(&self.proc, self.ip + 1).unwrap()
+	}
+	fn get_u16_arg(&self) -> u16 {
+		#[cfg(debug_assertions)]
+		if self.get_opcode().argument_size() != u16::BYTE_WIDTH {
+			panic!(
+				"Due to sheer stupidity the author used the wrong function to obtain the instructions arguments.\nInstruction: {}",
+				self.get_opcode()
+			)
+		}
+		u16::read_bytes_at(&self.proc, self.ip + 1).unwrap()
+	}
 	fn get_bytearg(&self) -> u8 {
+		#[cfg(debug_assertions)]
+		if self.get_opcode().argument_size() != u8::BYTE_WIDTH {
+			panic!(
+				"Due to sheer stupidity the author used the wrong function to obtain the instructions arguments.\nInstruction: {}",
+				self.get_opcode()
+			)
+		}
 		self.proc[self.ip + 1]
 	}
 	fn get_symbolarg(&self) -> SymbolId {
@@ -290,12 +324,12 @@ impl StackVM<'_> {
 	}
 
 	fn exec_store_global(&mut self) -> Result {
-		let index = self.get_index();
+		let index = self.get_u32_arg();
 		let val = self.pop()?;
 		let slot = self
 			.globals
-			.get_mut(index)
-			.ok_or_else(|| ErrCode::InvalidStackIndex(index).into_vmerr(self.ip))?;
+			.get_mut(index as usize)
+			.ok_or_else(|| ErrCode::InvalidStackIndex(index as usize).into_vmerr(self.ip))?;
 		*slot = val;
 		self.inc_ip()?;
 		Ok(())
@@ -324,13 +358,13 @@ impl StackVM<'_> {
 	}
 
 	fn exec_loadglobal(&mut self) -> Result {
-		let index = self.get_index();
+		let index = self.get_u32_arg();
 		// Using .get() for safe access in case of invalid index from codegen
 		let val = self
 			.globals
-			.get(index)
+			.get(index as usize)
 			.cloned()
-			.ok_or(ErrCode::InvalidStackIndex(index).into_vmerr(self.ip))?;
+			.ok_or(ErrCode::InvalidStackIndex(index as usize).into_vmerr(self.ip))?;
 
 		if matches!(val, Value::Undefined) {
 			return Err(ErrCode::UsedBeforeInit.into_vmerr(self.ip));
@@ -1086,11 +1120,11 @@ impl<'a> StackVM<'a> {
 			OpCode::Call => self.exec_call(self.get_bytearg()),
 			OpCode::LoadGlobal => self.exec_loadglobal(),
 			OpCode::LoadLocal => {
-				let args = self.get_index();
+				let args = self.get_u16_arg();
 				self.load_local(args)
 			}
 			OpCode::StoreLocal => {
-				let args = self.get_index();
+				let args = self.get_u16_arg();
 				self.store_local(args)
 			}
 			OpCode::Ret => self.exec_ret(),

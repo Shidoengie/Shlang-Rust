@@ -7,8 +7,12 @@ info: assembler
 ByteCode {
     file_id: FileId(0),
     span_map: SpanMap {
+        0..9 = Span[10,26],
         9..18 = Span[22,24],
-        9..23 = Span[22,24],
+        18..23 = Span[22,24],
+        23..28 = Span[10,26],
+        28..29 = Span[25,26],
+        29..30 = Span[10,26],
     },
     global_count: 5,
     local_count: 0,

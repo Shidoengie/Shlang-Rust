@@ -6,13 +6,6 @@ info: ir_expr
 ---
 Ir {
     file_id: FileId(0),
-    span_map: SpanMap {
-        0..1 = Span[1,2],
-        0..2 = Span[1,2],
-        2..3 = Span[7,11],
-        2..4 = Span[7,11],
-        0..5 = Span[1,11],
-    },
     global_count: 4,
     local_count: 0,
     symbol_pool: SymbolArray {
@@ -23,10 +16,10 @@ Ir {
     },
     globals: [],
 } = [
-    Push(Int(1)),
-    Neg,
-    Push(Bool(true)),
-    Not,
-    NotEq,
-    Stop,
+    Push(Int(1))[1:2],
+    Neg[1:2],
+    Push(Bool(true))[7:11],
+    Not[7:11],
+    NotEq[1:11],
+    Stop[10:11],
 ]

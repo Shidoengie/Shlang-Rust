@@ -4,10 +4,7 @@ use std::{
 	fmt::{Debug, Display},
 };
 
-use crate::{
-	collections::SpanMap,
-	symbols::{FieldKey, SymbolArray, SymbolId},
-};
+use crate::symbols::{FieldKey, SymbolArray, SymbolId};
 use crate::{
 	collections::{NonMaxU32, Spanned, sorted_debug_map},
 	utils::compact_iter_debug,
@@ -15,7 +12,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use strum::AsRefStr;
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, AsRefStr)]
+#[derive(Clone, Default, Deserialize, Serialize, AsRefStr)]
 #[repr(u8)]
 pub enum IrNode {
 	#[default]
@@ -92,6 +89,54 @@ impl Display for IrNode {
 		}
 	}
 }
+impl Debug for IrNode {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			Self::NoOp => write!(f, "NoOp"),
+			Self::Label(arg0) => write!(f, "Label({arg0})"),
+			Self::Push(arg0) => write!(f, "Push({arg0:?})"),
+			Self::LoadLocal(arg0) => write!(f, "LoadLocal({arg0})"),
+			Self::StoreLocal(arg0) => write!(f, "StoreLocal({arg0})"),
+			Self::LoadGlobal(arg0) => write!(f, "LoadGlobal({arg0})"),
+			Self::StoreGlobal(arg0) => write!(f, "StoreGlobal({arg0})"),
+			Self::Pop => write!(f, "Pop"),
+			Self::Goto(arg0) => write!(f, "Goto({arg0})"),
+			Self::Branch(arg0) => write!(f, "Branch({arg0})"),
+			Self::NotBranch(arg0) => write!(f, "NotBranch({arg0})"),
+			Self::Add => write!(f, "Add"),
+			Self::Mult => write!(f, "Mult"),
+			Self::Div => write!(f, "Div"),
+			Self::Sub => write!(f, "Sub"),
+			Self::Mod => write!(f, "Mod"),
+			Self::And => write!(f, "And"),
+			Self::Or => write!(f, "Or"),
+			Self::Greater => write!(f, "Greater"),
+			Self::Lesser => write!(f, "Lesser"),
+			Self::GreaterEq => write!(f, "GreaterEq"),
+			Self::LesserEq => write!(f, "LesserEq"),
+			Self::NotEq => write!(f, "NotEq"),
+			Self::Eq => write!(f, "Eq"),
+			Self::NullCo => write!(f, "NullCo"),
+			Self::Not => write!(f, "Not"),
+			Self::Neg => write!(f, "Neg"),
+			Self::Stop => write!(f, "Stop"),
+			Self::Ret => write!(f, "Ret"),
+			Self::SetNull => write!(f, "SetNull"),
+			Self::SwapWith(arg0) => write!(f, "SwapWith({arg0})"),
+			Self::Call(arg0) => write!(f, "Call({arg0})"),
+			Self::Flush => write!(f, "Flush"),
+			Self::FlushNull => write!(f, "FlushNull"),
+			Self::Index => write!(f, "Index"),
+			Self::IndexMut => write!(f, "IndexMut"),
+			Self::MakeList(arg0) => write!(f, "MakeList({arg0})"),
+			Self::GetProperty(arg0) => write!(f, "GetProperty({arg0})"),
+			Self::SetProperty(arg0) => write!(f, "SetProperty({arg0})"),
+			Self::RefSetProperty(arg0) => write!(f, "RefSetProperty({arg0})"),
+			Self::NewInstance => write!(f, "NewInstance"),
+			Self::CallMethod(arg0, arg1) => write!(f, "CallMethod({arg0}, {arg1})"),
+		}
+	}
+}
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[repr(u8)]
 pub enum IrLiteral {
@@ -108,10 +153,10 @@ impl Debug for IrLiteral {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			Self::Null => write!(f, "Null"),
-			Self::Int(arg0) => f.debug_tuple("Int").field(arg0).finish(),
-			Self::Float(arg0) => f.debug_tuple("Float").field(arg0).finish(),
-			Self::Bool(arg0) => f.debug_tuple("Bool").field(arg0).finish(),
-			Self::String(arg0) => f.debug_tuple("String").field(arg0).finish(),
+			Self::Int(arg0) => write!(f, "Int({arg0})"),
+			Self::Float(arg0) => write!(f, "Float({arg0})"),
+			Self::Bool(arg0) => write!(f, "Bool({arg0})"),
+			Self::String(arg0) => write!(f, "String({arg0:#?})"),
 			Self::Function(arg0) => write!(f, "{arg0:#?}"),
 			Self::Class(arg0) => write!(f, "{arg0:#?}"),
 		}
@@ -194,9 +239,8 @@ pub struct Method {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct Ir<'a> {
 	pub file_id: crate::collections::FileId,
-	pub ops: Vec<IrNode>,
+	pub ops: Vec<Spanned<IrNode>>,
 	pub globals: Vec<IrLiteral>,
-	pub span_map: SpanMap,
 	pub global_count: usize,
 	pub local_count: u16,
 	pub symbol_pool: SymbolArray<'a>,
@@ -205,14 +249,24 @@ impl Debug for Ir<'_> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("Ir")
 			.field("file_id", &self.file_id)
-			.field("span_map", &self.span_map)
 			.field("global_count", &self.global_count)
 			.field("local_count", &self.local_count)
 			.field("symbol_pool", &self.symbol_pool)
 			.field("globals", &self.globals)
 			.finish()?;
 		write!(f, " = ")?;
-		compact_iter_debug(f, self.ops.iter())?;
+
+		let iter = self.ops.iter();
+		writeln!(f, "[")?;
+		for op in iter {
+			if let IrNode::Label(_) = &op.item {
+				writeln!(f, "  {op:?},")?;
+				continue;
+			}
+			writeln!(f, "    {op:?},")?;
+		}
+		write!(f, "]")?;
+
 		f.write_str("\n")
 	}
 }
@@ -223,9 +277,9 @@ impl Display for Ir<'_> {
 		let line_num_len = format!("{}", self.ops.len()).len();
 		for (index, op) in self.ops.iter().enumerate() {
 			let mut line = format!("{index:>pad$} │ {op}", pad = line_num_len + 1);
-			match op {
+			match op.item {
 				IrNode::GetProperty(prop) | IrNode::SetProperty(prop) => {
-					let name = &self.symbol_pool[*prop];
+					let name = &self.symbol_pool[prop];
 					line += &ansii_green(format!(" //{name}"))
 				}
 				_ => {}

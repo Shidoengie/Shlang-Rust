@@ -198,6 +198,7 @@ impl<'a> ResolvedAstNode<'a> {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ResolvedAst<'a> {
 	pub proc: Vec<RNodeSpan>,
+	pub proc_span: Span,
 	pub global_count: u32,
 	pub local_count: u16,
 	pub symbol_pool: SymbolArray<'a>,
@@ -402,6 +403,7 @@ mod serde_tests {
 				}
 				.to_rnodespan(span),
 			],
+			proc_span: Span::new(0, 1),
 			global_count: 0,
 			local_count: 0,
 			symbol_pool: symbols.into_packed(),

@@ -6,14 +6,6 @@ info: ir_expr
 ---
 Ir {
     file_id: FileId(0),
-    span_map: SpanMap {
-        0..1 = Span[12,13],
-        1..2 = Span[14,15],
-        2..3 = Span[16,17],
-        3..4 = Span[0,5],
-        0..5 = Span[0,17],
-        0..5 = Span[0,17],
-    },
     global_count: 4,
     local_count: 0,
     symbol_pool: SymbolArray {
@@ -25,10 +17,10 @@ Ir {
     },
     globals: [],
 } = [
-    Push(Int(1)),
-    Push(Int(2)),
-    Push(Int(3)),
-    Push(String("foo")),
-    CallMethod(3, SymbolId(4)),
-    Stop,
+    Push(Int(1))[12:13],
+    Push(Int(2))[14:15],
+    Push(Int(3))[16:17],
+    Push(String("foo"))[0:5],
+    CallMethod(3, sym#4)[0:17],
+    Stop[16:17],
 ]

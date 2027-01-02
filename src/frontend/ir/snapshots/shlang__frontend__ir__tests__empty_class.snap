@@ -6,7 +6,6 @@ info: ir_expr
 ---
 Ir {
     file_id: FileId(0),
-    span_map: SpanMap {},
     global_count: 4,
     local_count: 1,
     symbol_pool: SymbolArray {
@@ -24,10 +23,10 @@ Ir {
     ),
     fields: {},
     methods: {},
-}),
-    StoreLocal(0),
-    Stop,
-    Label("ctor_start@0"),
-    Ret,
-    Label("ctor_end@0"),
+})[10:12],
+    StoreLocal(0)[10:12],
+    Stop[11:12],
+  Label(ctor_start@0)[10:12],
+    Ret[10:12],
+  Label(ctor_end@0)[10:12],
 ]

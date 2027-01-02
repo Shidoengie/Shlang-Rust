@@ -2,12 +2,12 @@ mod error;
 use crate::{
 	collections::spans::{IntoSpanned, OkToSpanned, Span, Spanned},
 	frontend::{
+		FileStore,
 		ast::nodes::{self as ast, Node as AstNode},
 		nameres::{
 			resolved_nodes::*,
 			scope::{Scope, ScopeInfo, VarBuilder, VarId, VarInfo},
 		},
-		FileStore,
 	},
 	hashmap,
 	lang_errors::{ErrorBox, ToErrorBox},
@@ -54,8 +54,14 @@ impl<'store> NameRes<'store> {
 		let decls = self.resolve_toplevel(ast.proc);
 		let local_count = self.scopes.leave_frame();
 		let decls = decls?;
+		let proc_span = if let Some(decl) = decls.last() {
+			Span::new(0, decl.span.end)
+		} else {
+			Span::new(0, 1)
+		};
 		Ok(ResolvedAst {
 			proc: decls,
+			proc_span,
 			symbol_pool: ast.symbol_pool,
 			global_count: self.scopes.global_count(),
 			local_count,

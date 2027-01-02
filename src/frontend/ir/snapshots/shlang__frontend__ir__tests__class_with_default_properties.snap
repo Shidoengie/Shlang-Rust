@@ -6,9 +6,6 @@ info: ir_expr
 ---
 Ir {
     file_id: FileId(0),
-    span_map: SpanMap {
-        0..1 = Span[19,21],
-    },
     global_count: 4,
     local_count: 1,
     symbol_pool: SymbolArray {
@@ -35,12 +32,12 @@ Ir {
         },
     },
     methods: {},
-}),
-    StoreLocal(0),
-    Stop,
-    Label("ctor_start@0"),
-    Push(Int(10)),
-    RefSetProperty(SymbolId(5)),
-    Ret,
-    Label("ctor_end@0"),
+})[10:23],
+    StoreLocal(0)[10:23],
+    Stop[22:23],
+  Label(ctor_start@0)[10:23],
+    Push(Int(10))[19:21],
+    RefSetProperty(sym#5)[11:22],
+    Ret[10:23],
+  Label(ctor_end@0)[10:23],
 ]

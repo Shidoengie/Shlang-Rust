@@ -70,6 +70,7 @@ impl From<TokenType> for BinaryOp {
 		}
 	}
 }
+
 #[derive(Clone)]
 pub struct Parser<'input> {
 	file_id: FileId,
@@ -357,41 +358,31 @@ impl Parser<'_> {
 		self.next()?; // Consume the assignment operator
 		let value = self.parse_pratt_expression(op_precedence, false)?;
 		let span = target.span + value.span;
-
-		match op_token.kind {
-			TokenType::PlusEqual => self.compound_assignment(BinaryOp::Add, target, value, span),
-			TokenType::MinusEqual => {
-				self.compound_assignment(BinaryOp::Subtract, target, value, span)
+		let op_kind = match op_token.kind {
+			TokenType::PlusEqual => BinaryOp::Add,
+			TokenType::MinusEqual => BinaryOp::Subtract,
+			TokenType::SlashEqual => BinaryOp::Divide,
+			TokenType::QuestionEqual => BinaryOp::NullCoalescing,
+			TokenType::StarEqual => BinaryOp::Multiply,
+			TokenType::Equal => {
+				return Ok(Node::Assignment {
+					target: target.box_item(),
+					value: value.box_item(),
+				}
+				.to_spanned(span));
 			}
-			TokenType::SlashEqual => {
-				self.compound_assignment(BinaryOp::Divide, target, value, span)
-			}
-			TokenType::QuestionEqual => {
-				self.compound_assignment(BinaryOp::NullCoalescing, target, value, span)
-			}
-			TokenType::StarEqual => {
-				self.compound_assignment(BinaryOp::Multiply, target, value, span)
-			}
-			TokenType::Equal => Ok(Node::Assignment {
-				target: target.box_item(),
-				value: value.box_item(),
-			}
-			.to_spanned(span)),
 			_ => unreachable!(),
+		};
+		let value_span = value.span;
+		let value = BinaryNode {
+			left: target.clone(),
+			right: value,
+			kind: op_kind,
+			operator_span: op_token.span,
 		}
-	}
-	/// Desugars += -= /= and *= into Assignment and Binary nodes
-	/// in essence it turns a += 1 into a = a + 1
-	fn compound_assignment(
-		&mut self,
-		kind: BinaryOp,
-		var: NodeSpan,
-		value: NodeSpan,
-		span: Span,
-	) -> Result {
-		let value = self.binary_node(kind, var.clone(), value.clone(), var.span + value.span)?;
+		.to_nodespan(value_span);
 		Ok(Node::Assignment {
-			target: var.box_item(),
+			target: target.box_item(),
 			value: value.box_item(),
 		}
 		.to_spanned(span))
@@ -764,25 +755,22 @@ impl Parser<'_> {
 			// Standard binary operators
 			_ => {
 				let precedence = Precedence::from(&op_token.kind);
-				self.next()?; // Consume the operator
+				let operator = self.next()?; // Consume the operator
 				let right = self.parse_pratt_expression(precedence, in_conditional)?;
 				let kind = BinaryOp::from(op_token.kind);
 				let span = left.span + right.span;
-				self.binary_node(kind, left, right, span)
+				let binary_node = BinaryNode {
+					left,
+					right,
+					kind,
+					operator_span: operator.span,
+				};
+				check_bin_node(&binary_node, self.file_id)?;
+				Ok(binary_node.to_nodespan(span))
 			}
 		}
 	}
 
-	fn binary_node(&self, kind: BinaryOp, left: NodeSpan, right: NodeSpan, span: Span) -> Result {
-		expect_expr(&left, self.file_id)?;
-		expect_expr(&right, self.file_id)?;
-		Ok(BinaryNode {
-			kind,
-			left: left.box_item(),
-			right: right.box_item(),
-		}
-		.to_nodespan(span))
-	}
 	///parses unary operators: ! not -
 	fn unary_operator(&mut self, kind: UnaryOp) -> Result {
 		let op_span = self.peek_some()?.span;
@@ -1054,6 +1042,11 @@ impl Parser<'_> {
 			self.parse_method_access(target, requested, symbol)
 		}
 	}
+}
+fn check_bin_node(node: &BinaryNode, file_id: FileId) -> Result<()> {
+	expect_expr(&node.left, file_id)?;
+	expect_expr(&node.right, file_id)?;
+	Ok(())
 }
 
 fn unexpected_token<T>(token: Token, file_id: FileId) -> Result<T> {

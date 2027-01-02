@@ -156,7 +156,7 @@ impl<'a> StackVM<'a> {
 		let Some(op) = OpCode::from_repr(self.proc[self.ip]) else {
 			return Err(ErrCode::InvalidOffset.into_vmerr(self.ip));
 		};
-		self.ip += 1 + op.argument_size();
+		self.ip += op.instruction_size();
 		Ok(())
 	}
 	fn expect_frame(&self) -> Result<&Frame> {
@@ -1077,13 +1077,13 @@ impl<'a> StackVM<'a> {
 			OpCode::Neg => self.exec_neg(),
 			OpCode::Not => self.exec_not(),
 			OpCode::NullCo => self.exec_null_co(),
-			OpCode::Call => self.exec_call(0),
+			OpCode::Call0 => self.exec_call(0),
 			OpCode::Call1 => self.exec_call(1),
 			OpCode::Call2 => self.exec_call(2),
 			OpCode::Call3 => self.exec_call(3),
 			OpCode::Call4 => self.exec_call(4),
 
-			OpCode::CallN => self.exec_call(self.get_bytearg()),
+			OpCode::Call => self.exec_call(self.get_bytearg()),
 			OpCode::LoadGlobal => self.exec_loadglobal(),
 			OpCode::LoadLocal => {
 				let args = self.get_index();

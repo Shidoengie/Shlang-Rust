@@ -473,14 +473,15 @@ impl NameRes<'_> {
 			}
 
 			AstNode::BinaryNode(bin) => {
-				let left = self.resolve_node(bin.left.deref_item())?.box_item();
-				let right = self.resolve_node(bin.right.deref_item())?.box_item();
-				Ok(RNode::BinaryNode {
+				let left = self.resolve_node(bin.left)?;
+				let right = self.resolve_node(bin.right)?;
+				let node = BinaryNode {
 					left,
 					right,
 					kind: bin.kind,
-				}
-				.to_spanned(span))
+					operator_span: bin.operator_span,
+				};
+				Ok(RNode::BinaryNode(Box::new(node)).to_spanned(span))
 			}
 			AstNode::ForLoop(forloop) => self.resolve_for_loop(forloop).ok_to_spanned(span),
 			AstNode::Index { target, index } => {

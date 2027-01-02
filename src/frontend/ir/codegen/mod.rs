@@ -187,18 +187,12 @@ impl IRgen {
 
 impl IRgen {
 	/// Generates `left`, `right`, then the `op` to act on them.
-	fn gen_binary(
-		&mut self,
-		left: RNodeSpan,
-		right: RNodeSpan,
-		kind: BinaryOp,
-		span: Span,
-		bytecode: &mut Vec<Op>,
-	) -> Result {
+	fn gen_binary(&mut self, node: res::BinaryNode, span: Span, bytecode: &mut Vec<Op>) -> Result {
 		let start = bytecode.len();
-		self.node_gen(left, bytecode)?;
-		self.node_gen(right, bytecode)?;
-		bytecode.push(kind.into());
+		self.node_gen(node.left, bytecode)?;
+		self.node_gen(node.right, bytecode)?;
+
+		bytecode.push(node.kind.into());
 		let stop = bytecode.len();
 		self.span_map.push(start, stop, span);
 		Ok(())
@@ -677,9 +671,7 @@ impl IRgen {
 				bytecode.push(Op::Index);
 				self.span_map.push(start, bytecode.len(), span);
 			}
-			RNode::BinaryNode { left, right, kind } => {
-				self.gen_binary(left.deref_item(), right.deref_item(), kind, span, bytecode)?
-			}
+			RNode::BinaryNode(bin) => self.gen_binary(*bin, span, bytecode)?,
 			RNode::UnaryNode(kind, expr) => {
 				self.gen_unary(kind, expr.deref_item(), span, bytecode)?
 			}

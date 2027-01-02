@@ -67,7 +67,7 @@ pub enum Node {
 	Str(String),
 	Float(f64),
 	Int(i64),
-	BinaryNode(BinaryNode),
+	BinaryNode(Box<BinaryNode>),
 	UnaryNode(UnaryNode),
 	Result(NodeRef),
 	Return(NodeRef),
@@ -103,10 +103,12 @@ impl Node {
 					name: Some(_),
 					fields: _,
 					methods: _
-				}) | Self::Assignment {
-				target: _,
-				value: _
-			} | Self::Return(_)
+				})
+				| Self::Assignment {
+					target: _,
+					value: _
+				}
+				| Self::Return(_)
 				| Self::BreakNode
 				| Self::ContinueNode
 		)
@@ -201,13 +203,24 @@ macro_rules! nodes_from {
         )*
     }
 }
-nodes_from! { Decl FunctionLit UnaryNode Constructor  FieldAccess BinaryNode Call Branch While ForLoop}
+nodes_from! { Decl FunctionLit UnaryNode Constructor FieldAccess Call Branch While ForLoop}
 
+impl From<BinaryNode> for Node {
+	fn from(node: BinaryNode) -> Self {
+		Self::BinaryNode(Box::new(node))
+	}
+}
+impl IntoNodespan for BinaryNode {
+	fn to_nodespan(self, span: Span) -> NodeSpan {
+		Spanned::new(Node::BinaryNode(Box::new(self)), span)
+	}
+}
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct BinaryNode {
 	pub kind: BinaryOp,
-	pub left: NodeRef,
-	pub right: NodeRef,
+	pub operator_span: Span,
+	pub left: NodeSpan,
+	pub right: NodeSpan,
 }
 
 impl BinaryNode {

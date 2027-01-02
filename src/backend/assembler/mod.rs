@@ -1,19 +1,50 @@
 #[cfg(test)]
 mod tests;
 
-
 use super::bytes::ByteRepr;
 use crate::backend::instructions::*;
 use crate::backend::vm::values::*;
 use crate::frontend::ir::instructions::{Ir, IrLiteral, IrNode};
 use crate::hashmap;
+use crate::size_of;
 use std::collections::HashMap;
+impl IrNode {
+	pub const fn instruction_size(&self) -> usize {
+		1 + self.argument_size()
+	}
+	pub const fn argument_size(&self) -> usize {
+		use crate::symbols::SymbolId;
+		match self {
+			Self::Push(_)
+			| Self::SwapWith(_)
+			| Self::Goto(_)
+			| Self::Branch(_)
+			| Self::NotBranch(_)
+			| Self::MakeList(_) => size_of!(usize),
+			Self::LoadLocal(_) | Self::StoreLocal(_) => size_of!(u16),
+			Self::LoadGlobal(_) | Self::StoreGlobal(_) => size_of!(u32),
+			Self::CallMethod(n, _) => {
+				if *n > 4 {
+					size_of!(u32)
+				} else {
+					CallMethodArgs::BYTE_WIDTH
+				}
+			}
+			Self::GetProperty(_) | Self::SetProperty(_) | Self::RefSetProperty(_) => {
+				size_of!(SymbolId)
+			}
+			Self::Call(n) if *n > 4 => size_of!(u8),
+			_ => 0usize,
+		}
+	}
+}
 pub struct Assembler {
 	label_map: HashMap<String, usize>,
 	ops: Vec<u8>,
 	const_pool: Vec<Value>,
 	object_pool: Vec<Object>,
-	index_map: Vec<Option<usize>>,
+
+	index_map: Vec<i32>,
 }
 
 impl Default for Assembler {
@@ -56,7 +87,7 @@ impl Assembler {
 			}
 			self.assemble_node(node);
 		}
-		let span_map = ir.span_map.remap_op_ranges(&self.index_map, self.ops.len());
+		let span_map = ir.span_map.remap_op_ranges(&self.index_map);
 		ByteCode {
 			file_id: ir.file_id,
 			ops: std::mem::take(&mut self.ops).into_boxed_slice(),
@@ -76,15 +107,16 @@ impl Assembler {
 			match node {
 				IrNode::Label(name) => {
 					self.label_map.insert(name.clone(), output_offset);
-					self.index_map.push(None);
+					self.index_map.push(-1);
 				}
-				_ => {
-					self.index_map.push(Some(output_offset));
-					output_offset += 1;
+				node => {
+					self.index_map.push(node.argument_size() as i32);
+					output_offset += node.instruction_size();
 				}
 			}
 		}
 	}
+
 	fn push_literal(&mut self, lit: IrLiteral) {
 		let value = self.literal_to_value(lit);
 		let idx = self.const_pool.len();
@@ -112,30 +144,30 @@ impl Assembler {
 				return;
 			}
 			IrNode::LoadLocal(idx) => {
-				self.push_op(OpCode::LoadLocal, idx as u64);
+				self.push_op(OpCode::LoadLocal, idx);
 				return;
 			}
 			IrNode::StoreLocal(idx) => {
-				self.push_op(OpCode::StoreLocal, idx as u64);
+				self.push_op(OpCode::StoreLocal, idx);
 				return;
 			}
 			IrNode::LoadGlobal(idx) => {
-				self.push_op(OpCode::LoadGlobal, idx as u64);
+				self.push_op(OpCode::LoadGlobal, idx);
 				return;
 			}
 			IrNode::StoreGlobal(idx) => {
-				self.push_op(OpCode::StoreGlobal, idx as u64);
+				self.push_op(OpCode::StoreGlobal, idx);
 				return;
 			}
 			IrNode::Pop => OpCode::Pop,
 			IrNode::Goto(label) => {
 				let address = self.get_label_address(&label);
-				self.push_op(OpCode::Goto, address as u64);
+				self.push_op(OpCode::Goto, address);
 				return;
 			}
 			IrNode::Branch(label) => {
 				let address = self.get_label_address(&label);
-				self.push_op(OpCode::Branch, address as u64);
+				self.push_op(OpCode::Branch, address);
 				return;
 			}
 			IrNode::NotBranch(label) => {
@@ -173,25 +205,25 @@ impl Assembler {
 			IrNode::Index => OpCode::Index,
 			IrNode::IndexMut => OpCode::IndexMut,
 			IrNode::Call(arity) => match arity {
-				0 => OpCode::Call,
+				0 => OpCode::Call0,
 				1 => OpCode::Call1,
 				2 => OpCode::Call2,
 				3 => OpCode::Call3,
 				4 => OpCode::Call4,
 				n => {
-					self.push_op(OpCode::CallN, n);
+					self.push_op(OpCode::Call, n);
 					return;
 				}
 			},
 			IrNode::CallMethod(arity, id) => {
 				let op = match arity {
-					0 => OpCode::CallMethod,
+					0 => OpCode::CallMethod0,
 					1 => OpCode::CallMethod1,
 					2 => OpCode::CallMethod2,
 					3 => OpCode::CallMethod3,
 					4 => OpCode::CallMethod4,
 					_ => {
-						self.push_op(OpCode::CallMethodN, CallMethodArgs { id, arity });
+						self.push_op(OpCode::CallMethod, CallMethodArgs { id, arity });
 						return;
 					}
 				};

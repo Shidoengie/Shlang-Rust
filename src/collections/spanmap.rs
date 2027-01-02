@@ -1,7 +1,4 @@
-use std::{
-	fmt::Debug,
-	ops::Index,
-};
+use std::{fmt::Debug, ops::Index};
 
 use crate::collections::spans::{IntoSpanned, Span, Spanned};
 use serde::{Deserialize, Serialize};
@@ -64,24 +61,40 @@ impl SpanMap {
 		false
 	}
 
-	fn translate_index(old_index: usize, mapping: &[Option<usize>], output_len: usize) -> usize {
-		if old_index >= mapping.len() {
-			return output_len;
+	fn translate_index(old_index: usize, mapping: &[i32]) -> usize {
+		let mut output_index = 0usize;
+
+		for (index, &growth) in mapping.iter().enumerate() {
+			if index == old_index {
+				return output_index;
+			}
+
+			let output_size = match growth {
+				-1 => 0,
+				0 => 1,
+				growth if growth > 0 => 1usize + growth as usize,
+				_ => panic!("invalid index growth: {growth}"),
+			};
+			output_index = output_index
+				.checked_add(output_size)
+				.expect("index growth mapping exceeds usize");
 		}
-		if let Some(mapped) = mapping.iter().skip(old_index).flatten().next() {
-			return *mapped;
-		}
-		output_len
+
+		output_index
 	}
 
 	/// Translates span ranges from a label-inclusive IR op stream into a label-stripped bytecode stream.
-	pub fn remap_op_ranges(&self, mapping: &[Option<usize>], output_len: usize) -> Self {
+	///
+	/// Each mapping entry describes the output size change for one old index:
+	/// `-1` removes it, `0` keeps one output index, and a positive value adds that
+	/// many output indexes.
+	pub fn remap_op_ranges(&self, mapping: &[i32]) -> Self {
 		let mut result = Self::new();
 
 		for entry in &self.map {
 			let (start, stop) = entry.item;
-			let mapped_start = Self::translate_index(start, mapping, output_len);
-			let mapped_stop = Self::translate_index(stop, mapping, output_len);
+			let mapped_start = Self::translate_index(start, mapping);
+			let mapped_stop = Self::translate_index(stop, mapping);
 
 			if mapped_start < mapped_stop {
 				result.push(mapped_start, mapped_stop, entry.span);
@@ -122,6 +135,48 @@ impl SpanMap {
 		}
 
 		best_span
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::SpanMap;
+	use crate::collections::spans::Span;
+
+	fn span() -> Span {
+		Span::new(0, 1)
+	}
+
+	#[test]
+	fn remap_op_ranges_maps_growth_and_removal() {
+		let mut map = SpanMap::new();
+		map.push(0, 3, span());
+		map.push(0, 1, span());
+		map.push(1, 3, span());
+		map.push(2, 3, span());
+
+		let remapped = map.remap_op_ranges(&[-1, 0, 1]);
+
+		assert_eq!(remapped.map.len(), 3);
+		assert_eq!(remapped.map[0].item, (0, 3));
+		assert_eq!(remapped.map[1].item, (0, 3));
+		assert_eq!(remapped.map[2].item, (1, 3));
+	}
+
+	#[test]
+	fn remap_op_ranges_uses_boundaries_around_removed_indexes() {
+		let mut map = SpanMap::new();
+		map.push(0, 2, span());
+		map.push(1, 2, span());
+		map.push(2, 3, span());
+		map.push(1, 3, span());
+
+		let remapped = map.remap_op_ranges(&[0, -1, 1]);
+
+		assert_eq!(remapped.map.len(), 3);
+		assert_eq!(remapped.map[0].item, (0, 1));
+		assert_eq!(remapped.map[1].item, (1, 3));
+		assert_eq!(remapped.map[2].item, (1, 3));
 	}
 }
 

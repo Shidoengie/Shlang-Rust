@@ -17,10 +17,10 @@ pub enum OpCode {
 	NoOp = 0,
 	LoadConst,   //usize
 	SwapWith,    //usize
-	LoadLocal,   //usize
-	StoreLocal,  //usize
-	LoadGlobal,  //usize
-	StoreGlobal, //usize
+	LoadLocal,   //u16
+	StoreLocal,  //u16
+	LoadGlobal,  //u32
+	StoreGlobal, //u32
 	SetNull,
 	Pop,
 	Goto,      //usize
@@ -48,8 +48,8 @@ pub enum OpCode {
 	Ret,
 
 	/// Pops a function out of the current stack, their arguments, then calling it
-	CallN,
 	Call,
+	Call0,
 	Call1,
 	Call2,
 	Call3,
@@ -66,8 +66,8 @@ pub enum OpCode {
 	#[strum(serialize = "getprop")]
 	GetProperty, //u32
 	NewInstance,
-	CallMethodN, //usize
-	CallMethod,
+	CallMethod, //Symbolid + u8
+	CallMethod0,
 	CallMethod1,
 	CallMethod2,
 	CallMethod3,
@@ -79,24 +79,25 @@ impl OpCode {
 		match self {
 			Self::LoadConst
 			| Self::SwapWith
-			| Self::LoadLocal
-			| Self::StoreLocal
-			| Self::LoadGlobal
-			| Self::StoreGlobal
 			| Self::Goto
 			| Self::Branch
 			| Self::NotBranch
-			| Self::MakeList => size_of!(usize),
-			Self::CallMethodN => CallMethodArgs::BYTE_WIDTH,
-			Self::CallMethod
+			| Self::MakeList => size_of!(u64),
+			Self::LoadLocal | Self::StoreLocal => size_of!(u16),
+			Self::LoadGlobal | Self::StoreGlobal => size_of!(u32),
+			Self::CallMethod => CallMethodArgs::BYTE_WIDTH,
+			Self::CallMethod0
 			| Self::CallMethod1
 			| Self::CallMethod2
 			| Self::CallMethod3
 			| Self::CallMethod4 => size_of!(SymbolId),
 			Self::GetProperty | Self::SetProperty | Self::RefSetProperty => size_of!(SymbolId),
-			Self::CallN => size_of!(u8),
+			Self::Call => size_of!(u8),
 			_ => 0usize,
 		}
+	}
+	pub const fn instruction_size(&self) -> usize {
+		1 + self.argument_size()
 	}
 	pub const fn has_arguments(&self) -> bool {
 		self.argument_size() > 0
@@ -121,7 +122,7 @@ impl OpCode {
 				let arg = SymbolId::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg}")
 			}
-			Self::CallMethod
+			Self::CallMethod0
 			| Self::CallMethod1
 			| Self::CallMethod2
 			| Self::CallMethod3
@@ -129,11 +130,11 @@ impl OpCode {
 				let arg = SymbolId::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg}")
 			}
-			Self::CallMethodN => {
+			Self::CallMethod => {
 				let arg = CallMethodArgs::read_bytes_at(buffer, offset).unwrap();
 				format!("{}, {}", arg.id, arg.arity)
 			}
-			Self::CallN => {
+			Self::Call => {
 				let arg = u8::read_bytes_at(buffer, offset).unwrap();
 				format!("{arg:?}")
 			}
@@ -249,7 +250,7 @@ impl<'a> ByteCodePrinter<'a> {
 				let name = &self.bytecode.symbol_pool[value];
 				return name.to_owned();
 			}
-			OpCode::CallMethod
+			OpCode::CallMethod0
 			| OpCode::CallMethod1
 			| OpCode::CallMethod2
 			| OpCode::CallMethod3
@@ -258,7 +259,7 @@ impl<'a> ByteCodePrinter<'a> {
 				let name = &self.bytecode.symbol_pool[value];
 				return name.to_owned();
 			}
-			OpCode::CallMethodN => {
+			OpCode::CallMethod => {
 				let args = CallMethodArgs::read_bytes_at(&self.bytecode.ops, self.cursor).unwrap();
 				let name = &self.bytecode.symbol_pool[args.id];
 				return format!("{name}, arity {}", args.arity);

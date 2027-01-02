@@ -4,9 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
 	collections::{
-		sorted_debug_map,
+		FileId, sorted_debug_map,
 		spans::{Span, Spanned},
-		FileId,
 	},
 	frontend::nameres::scope::VarId,
 	frontend::opkind::*,
@@ -17,11 +16,7 @@ type NodeRefSpan = Spanned<Box<ResolvedNode>>;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub enum ResolvedNode {
-	BinaryNode {
-		kind: BinaryOp,
-		left: NodeRefSpan,
-		right: NodeRefSpan,
-	},
+	BinaryNode(Box<BinaryNode>),
 	UnaryNode(UnaryOp, NodeRefSpan),
 	Result(NodeRefSpan),
 	Return(NodeRefSpan),
@@ -66,6 +61,7 @@ pub enum ResolvedNode {
 	Literal(Literal),
 	ComplexLiteral(ComplexLiteral),
 }
+
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Literal {
 	Null,
@@ -235,12 +231,7 @@ impl Debug for ResolvedNode {
 
 			Self::Return(ret) => f.debug_tuple("Return").field(&ret.item).finish(),
 			Self::Result(ret) => f.debug_tuple("Result").field(&ret.item).finish(),
-			Self::BinaryNode { kind, left, right } => f
-				.debug_struct("BinaryNode")
-				.field("left", left)
-				.field("right", right)
-				.field("op", kind)
-				.finish(),
+			Self::BinaryNode(node) => Debug::fmt(node, f),
 			Self::UnaryNode(op, node) => f.debug_tuple("Unary").field(op).field(node).finish(),
 			Self::Constructor { target, params } => f
 				.debug_struct("Constructor")
@@ -279,7 +270,23 @@ impl Debug for ResolvedNode {
 }
 
 pub type Block = Spanned<Vec<RNodeSpan>>;
-
+#[derive(Clone, Deserialize, Serialize, Debug)]
+pub struct BinaryNode {
+	pub kind: BinaryOp,
+	pub operator_span: Span,
+	pub left: RNodeSpan,
+	pub right: RNodeSpan,
+}
+impl From<BinaryNode> for ResolvedNode {
+	fn from(node: BinaryNode) -> Self {
+		Self::BinaryNode(Box::new(node))
+	}
+}
+impl IntoRNodespan for BinaryNode {
+	fn to_rnodespan(self, span: Span) -> RNodeSpan {
+		Spanned::new(ResolvedNode::BinaryNode(Box::new(self)), span)
+	}
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Branch {
 	pub condition: NodeRefSpan,
@@ -386,13 +393,15 @@ mod serde_tests {
 			),
 		);
 		let ast = ResolvedAst {
-			proc: vec![ClassLit {
-				id: VarId::Local(0),
-				name: None,
-				fields,
-				methods: HashMap::new(),
-			}
-			.to_rnodespan(span)],
+			proc: vec![
+				ClassLit {
+					id: VarId::Local(0),
+					name: None,
+					fields,
+					methods: HashMap::new(),
+				}
+				.to_rnodespan(span),
+			],
 			global_count: 0,
 			local_count: 0,
 			symbol_pool: symbols.into_packed(),
